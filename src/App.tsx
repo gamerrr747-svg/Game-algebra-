@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildRoundsPayload,
   createInitialTournamentState,
+  getStudentDisplayName,
 } from './data/defaultState';
 import {
   DifficultyLevel,
@@ -14,6 +15,7 @@ import {
   TournamentState,
   UserPerspective,
 } from './types/tournament';
+import { AccessGate } from './components/AccessGate';
 import { Header, ActiveTab } from './components/Header';
 import { MultiplayerBar } from './components/MultiplayerBar';
 import { TournamentArena } from './components/TournamentArena';
@@ -24,7 +26,7 @@ import { JudgeDashboard } from './components/JudgeDashboard';
 import { TeacherDashboard } from './components/TeacherDashboard';
 import { soundFX } from './utils/sound';
 
-const STORAGE_KEY = 'quadratic_league_state_v1';
+const STORAGE_KEY = 'quadratic_league_state_v2';
 
 function loadInitialState(): TournamentState {
   try {
@@ -48,6 +50,10 @@ function loadInitialState(): TournamentState {
 
 export default function App() {
   const [state, setState] = useState<TournamentState>(loadInitialState);
+  const [accessMode, setAccessMode] = useState<'gate' | 'app'>('gate');
+  const [staffToken, setStaffToken] = useState<string | null>(null);
+  const [serverOffline, setServerOffline] = useState(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournament');
   const [projectorMode, setProjectorMode] = useState(false);
   const [operationMode, setOperationMode] = useState<OperationMode>('projector');
@@ -60,19 +66,30 @@ export default function App() {
   const wsRef = useRef<WebSocket | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [roomCode, setRoomCode] = useState<string | null>(null);
+  const [hostConnected, setHostConnected] = useState(false);
   const [connectedCount, setConnectedCount] = useState(0);
   const [claimedSeats, setClaimedSeats] = useState<Record<string, string>>({});
   const [roomError, setRoomError] = useState<string | null>(null);
   const isRemoteSyncRef = useRef(false);
 
-  // Persist to localStorage automatically
+  // Check backend health once on mount for offline fallback awareness
   useEffect(() => {
+    fetch('/api/health')
+      .then((res) => {
+        if (!res.ok) setServerOffline(true);
+      })
+      .catch(() => setServerOffline(true));
+  }, []);
+
+  // Persist to localStorage automatically (staff only — students receive host state over WebSocket)
+  useEffect(() => {
+    if (perspective === 'student') return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // storage full or restricted
     }
-  }, [state]);
+  }, [state, perspective]);
 
   // Countdown timer interval
   useEffect(() => {
@@ -196,20 +213,33 @@ export default function App() {
           const msg = JSON.parse(event.data);
           if (msg.type === 'room:created' || msg.type === 'room:joined') {
             setRoomCode(msg.code);
+            setOperationMode('multiplayer');
+            setHostConnected(Boolean(msg.hostConnected ?? msg.type === 'room:created'));
             setClaimedSeats(msg.claimedSeats || {});
             setConnectedCount(msg.connectedCount || 1);
             setRoomError(null);
-            if (msg.type === 'room:joined' && msg.state) {
-              isRemoteSyncRef.current = true;
-              setState(msg.state);
-              setTimeout(() => {
-                isRemoteSyncRef.current = false;
-              }, 50);
+            if (msg.type === 'room:joined') {
+              setAccessMode('app');
+              if (msg.state) {
+                isRemoteSyncRef.current = true;
+                setState(msg.state);
+                setTimeout(() => {
+                  isRemoteSyncRef.current = false;
+                }, 50);
+              }
             }
           } else if (msg.type === 'room:presence') {
+            if (typeof msg.hostConnected === 'boolean') {
+              setHostConnected(msg.hostConnected);
+            }
             setClaimedSeats(msg.claimedSeats || {});
             setConnectedCount(msg.connectedCount || 1);
           } else if (msg.type === 'state:updated' && msg.state) {
+            if (typeof msg.hostConnected === 'boolean') {
+              setHostConnected(msg.hostConnected);
+            } else {
+              setHostConnected(true);
+            }
             isRemoteSyncRef.current = true;
             setState(msg.state);
             setTimeout(() => {
@@ -222,7 +252,22 @@ export default function App() {
               const act = msg.action;
               if (act.studentRecord) {
                 const idx = next.students.findIndex((s) => s.id === sid);
-                if (idx >= 0) next.students[idx] = act.studentRecord;
+                if (idx >= 0) {
+                  const existing = next.students[idx];
+                  // Preserve teacher-controlled roster & official MYP grade fields
+                  next.students[idx] = {
+                    ...act.studentRecord,
+                    id: existing.id,
+                    name: existing.name,
+                    teamId: existing.teamId,
+                    seatIndex: existing.seatIndex,
+                    role: existing.role,
+                    accommodations: existing.accommodations,
+                    criterionALevel: existing.criterionALevel,
+                    criterionBLevel: existing.criterionBLevel,
+                    teacherComment: existing.teacherComment,
+                  };
+                }
               }
               if (act.round1Item) {
                 const idx = next.round1.findIndex((a) => a.studentId === sid);
@@ -337,24 +382,33 @@ export default function App() {
     [perspective]
   );
 
-  const handleCreateRoom = () => {
+  const handleCreateRoom = (overrideToken?: string) => {
+    const tokenToUse = overrideToken ?? staffToken;
+    if (!tokenToUse) {
+      setRoomError('Teacher or Chief Judge authentication required for live student sync.');
+      return;
+    }
+    setOperationMode('multiplayer');
     connectWebSocket((ws) => {
-      ws.send(JSON.stringify({ type: 'room:create', state }));
+      ws.send(JSON.stringify({ type: 'room:create', state, token: tokenToUse }));
     });
   };
 
-  const handleJoinRoom = (code: string, role: UserPerspective, studentId?: string) => {
+  const handleJoinStudentRoom = (studentId: string) => {
+    setPerspective('student');
+    setActiveStudentId(studentId);
+    setProjectorMode(false);
+    setActiveTab('tournament');
+    setOperationMode('multiplayer');
+    const chosen = state.students.find((s) => s.id === studentId);
     connectWebSocket((ws) => {
       ws.send(
         JSON.stringify({
           type: 'room:join',
-          code,
-          role,
+          code: 'CLASS',
+          role: 'student',
           studentId,
-          displayName:
-            role === 'student'
-              ? state.students.find((s) => s.id === studentId)?.name
-              : role,
+          displayName: chosen ? getStudentDisplayName(chosen) : studentId,
         })
       );
     });
@@ -367,8 +421,19 @@ export default function App() {
     }
     setRoomCode(null);
     setWsConnected(false);
+    setHostConnected(false);
     setConnectedCount(0);
     setClaimedSeats({});
+    setOperationMode('projector');
+  };
+
+  const handleLogout = () => {
+    handleLeaveRoom();
+    setStaffToken(null);
+    setRoomError(null);
+    setProjectorMode(false);
+    setActiveTab('tournament');
+    setAccessMode('gate');
   };
 
   const handleSound = (type: 'correct' | 'incorrect' | 'roundStart' | 'victory') => {
@@ -467,7 +532,7 @@ export default function App() {
       next.lastSelectedPresenter = {
         teamId: chosen.teamId as TeamId,
         studentId: chosen.id,
-        studentName: chosen.name,
+        studentName: getStudentDisplayName(chosen),
       };
       return next;
     });
@@ -505,32 +570,64 @@ export default function App() {
     setActiveTab('tournament');
   };
 
+  if (accessMode === 'gate') {
+    return (
+      <AccessGate
+        state={state}
+        serverOffline={serverOffline}
+        roomError={roomError}
+        onAuthenticatedStaff={(role, token) => {
+          setPerspective(role);
+          setStaffToken(token);
+          setRoomError(null);
+          setActiveTab(role === 'judge' ? 'controls' : 'tournament');
+          setAccessMode('app');
+          // Auto-start live classroom sync so students can join by group + number immediately
+          handleCreateRoom(token);
+        }}
+        onJoinStudentRoom={handleJoinStudentRoom}
+        onEnterOfflineProjector={() => {
+          setPerspective('teacher');
+          setStaffToken(null);
+          setOperationMode('projector');
+          setActiveTab('tournament');
+          setAccessMode('app');
+        }}
+      />
+    );
+  }
+
+  const effectiveTab: ActiveTab =
+    perspective === 'student' && (activeTab === 'controls' || activeTab === 'practice')
+      ? 'tournament'
+      : activeTab;
+
+  const activeStuObj = state.students.find((s) => s.id === activeStudentId);
+  const waitingForHost = perspective === 'student' && !hostConnected;
+
   return (
     <div className="min-h-screen bg-[#FDFBF7] text-[#121E36] flex flex-col">
       <Header
-        activeTab={activeTab}
+        activeTab={effectiveTab}
         onSelectTab={(t) => {
+          if (perspective === 'student' && (t === 'controls' || t === 'practice')) return;
           setActiveTab(t);
           if (t !== 'tournament') setProjectorMode(false);
         }}
+        perspective={perspective}
         projectorMode={projectorMode}
         onToggleProjector={() => {
+          if (perspective === 'student') return;
           setActiveTab('tournament');
           setProjectorMode((p) => !p);
         }}
+        onLogout={handleLogout}
       />
 
       <MultiplayerBar
         state={state}
-        operationMode={operationMode}
-        onSetOperationMode={setOperationMode}
         perspective={perspective}
-        onSetPerspective={(p) => {
-          setPerspective(p);
-          if (p === 'judge') setActiveTab('controls');
-        }}
         activeStudentId={activeStudentId}
-        onSetActiveStudentId={setActiveStudentId}
         muted={muted}
         onToggleMute={handleToggleMute}
         isFullscreen={isFullscreen}
@@ -540,50 +637,79 @@ export default function App() {
         connectedCount={connectedCount}
         claimedSeats={claimedSeats}
         roomError={roomError}
-        onCreateRoom={handleCreateRoom}
-        onJoinRoom={handleJoinRoom}
+        onCreateRoom={() => handleCreateRoom()}
         onLeaveRoom={handleLeaveRoom}
-        onSetTournamentMode={(m: TournamentMode) =>
+        onSetTournamentMode={(m: TournamentMode) => {
+          if (perspective === 'student') return;
           handleUpdateState((p) => ({
             ...p,
             mode: m,
             currentLesson: m === '80min' && p.currentLesson === 3 ? 2 : p.currentLesson,
-          }))
-        }
+          }));
+        }}
+        onLogout={handleLogout}
       />
 
       <div className="flex-1">
-        {activeTab === 'tournament' && (
-          <TournamentArena
-            state={state}
-            perspective={perspective}
-            activeStudentId={activeStudentId}
-            projectorMode={projectorMode}
-            onUpdateState={handleUpdateState}
-            onSound={handleSound}
-            onSelectRandomPresenter={handleSelectRandomPresenter}
-            onAdvanceRound={handleAdvanceRound}
-            onRotateRoles={handleRotateRoles}
-          />
+        {waitingForHost ? (
+          <main className="max-w-2xl mx-auto px-4 py-16">
+            <div className="rounded-3xl border-2 border-[#46178F] bg-white p-8 text-center space-y-4 shadow-lg">
+              <div className="text-xs font-bold tracking-wider text-[#46178F]">
+                CONNECTED TO LIVE CLASSROOM
+              </div>
+              <h1 className="font-display text-3xl font-bold text-[#121E36]">
+                Waiting for Teacher to Start
+              </h1>
+              <p className="text-sm text-[#4A5873]">
+                You are seated as{' '}
+                <strong className="text-[#121E36]">
+                  {activeStuObj ? getStudentDisplayName(activeStuObj) : 'Student'}
+                </strong>{' '}
+                in{' '}
+                <strong className="text-[#121E36]">
+                  {activeStuObj && activeStuObj.teamId !== 'judge'
+                    ? state.teams[activeStuObj.teamId].name
+                    : 'Your Group'}
+                </strong>
+                . As soon as your Teacher opens the session, the Rules Briefing and active wave will appear automatically.
+              </p>
+            </div>
+          </main>
+        ) : (
+          <>
+            {effectiveTab === 'tournament' && (
+              <TournamentArena
+                state={state}
+                perspective={perspective}
+                activeStudentId={activeStudentId}
+                projectorMode={perspective === 'student' ? false : projectorMode}
+                onUpdateState={handleUpdateState}
+                onSound={handleSound}
+                onSelectRandomPresenter={handleSelectRandomPresenter}
+                onAdvanceRound={handleAdvanceRound}
+                onRotateRoles={handleRotateRoles}
+              />
+            )}
+
+            {effectiveTab === 'leaderboard' && <LeaderboardView state={state} />}
+
+            {effectiveTab === 'practice' && perspective !== 'student' && (
+              <PracticeArena state={state} onSound={handleSound} />
+            )}
+
+            {effectiveTab === 'assessment' && (
+              <AssessmentView
+                state={state}
+                perspective={perspective}
+                activeStudentId={activeStudentId}
+                onUpdateState={handleUpdateState}
+                onSound={handleSound}
+              />
+            )}
+          </>
         )}
 
-        {activeTab === 'leaderboard' && <LeaderboardView state={state} />}
-
-        {activeTab === 'practice' && (
-          <PracticeArena state={state} onSound={handleSound} />
-        )}
-
-        {activeTab === 'assessment' && (
-          <AssessmentView
-            state={state}
-            perspective={perspective}
-            activeStudentId={activeStudentId}
-            onUpdateState={handleUpdateState}
-            onSound={handleSound}
-          />
-        )}
-
-        {activeTab === 'controls' && (
+        {effectiveTab === 'controls' && perspective !== 'student' && (
           <main className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-8">
             {perspective === 'judge' && (
               <JudgeDashboard state={state} onUpdateState={handleUpdateState} />
@@ -600,16 +726,6 @@ export default function App() {
                 />
                 <JudgeDashboard state={state} onUpdateState={handleUpdateState} />
               </>
-            )}
-            {perspective === 'student' && (
-              <div className="rounded-2xl border border-[#E4E1D6] bg-white p-8 max-w-2xl space-y-3">
-                <h2 className="font-display text-2xl font-bold text-[#121E36]">
-                  Student View Active
-                </h2>
-                <p className="text-sm text-[#4A5873]">
-                  Teacher Settings and Chief Judge Controls are restricted in Student Seat view. Switch to the <strong>Tournament</strong>, <strong>Practice Arena</strong>, or <strong>Assessment</strong> (Exit Ticket) tabs to complete your assigned mathematical tasks.
-                </p>
-              </div>
             )}
           </main>
         )}

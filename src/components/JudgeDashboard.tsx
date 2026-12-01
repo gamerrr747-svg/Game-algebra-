@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertCircle, Pause, Play, ShieldCheck } from 'lucide-react';
 import { ROUNDS_META, TeamId, TournamentState } from '../types/tournament';
+import { getStudentDisplayName } from '../data/defaultState';
 import { MathTex } from './MathTex';
 
 interface JudgeDashboardProps {
@@ -62,7 +63,8 @@ export const JudgeDashboard: React.FC<JudgeDashboardProps> = ({ state, onUpdateS
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E1D6] pb-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#432A82]">
-            <ShieldCheck className="w-4 h-4" /> Chief Judge Interface · {judgeStudent?.name}
+            <ShieldCheck className="w-4 h-4" /> Chief Judge Interface ·{' '}
+            {judgeStudent ? getStudentDisplayName(judgeStudent) : 'Chief Judge'}
           </div>
           <h2 className="font-display text-2xl font-bold text-[#121E36] mt-1">
             Round {state.currentRound}: {currentRoundMeta.title}
@@ -141,7 +143,7 @@ export const JudgeDashboard: React.FC<JudgeDashboardProps> = ({ state, onUpdateS
               return (
                 <div key={a.studentId} className="p-3 rounded-lg bg-white border border-[#E4E1D6]">
                   <div className="font-semibold">
-                    {s?.name} ({state.teams[a.teamId].name})
+                    {s ? getStudentDisplayName(s) : 'Student'} ({state.teams[a.teamId].name})
                   </div>
                   <div className="my-1">
                     <MathTex tex={a.problem.latexEquation} />

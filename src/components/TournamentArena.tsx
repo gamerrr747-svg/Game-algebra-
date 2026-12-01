@@ -32,6 +32,7 @@ import {
   checkStudentRoots,
   evaluateSafeNumericExpression,
 } from '../math/quadraticEngine';
+import { getStudentDisplayName } from '../data/defaultState';
 import { MathTex } from './MathTex';
 
 interface TournamentArenaProps {
@@ -781,7 +782,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                     <div className="text-xs space-y-0.5 text-[#121E36]/85">
                       {members.map((m, i) => (
                         <div key={m.id} className="truncate">
-                          {i + 1}. {m.name} · <span className="opacity-75">{m.role}</span>
+                          {i + 1}. {getStudentDisplayName(m)} · <span className="opacity-75">{m.role}</span>
                         </div>
                       ))}
                     </div>
@@ -1049,6 +1050,34 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
         </div>
       </section>
 
+      {/* Student Turn Banner (Multiplayer Sync View) */}
+      {perspective === 'student' && activeStudent && (
+        <div
+          className={`rounded-2xl border-2 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 ${
+            activeStudent.seatIndex + 1 === wave && !isReveal
+              ? 'bg-[#DFF6EB] border-[#26890C] text-[#104D33]'
+              : 'bg-[#EAE4FA] border-[#7C5CBF] text-[#2E1163]'
+          }`}
+        >
+          <div className="text-sm font-bold">
+            {isReveal
+              ? `Answer Reveal for Wave ${wave} — wait for the Teacher to launch the next question.`
+              : activeStudent.seatIndex + 1 === wave
+              ? `Your Turn! Wave ${wave} is assigned to ${getStudentDisplayName(activeStudent)} (${
+                  activeStudent.teamId === 'judge'
+                    ? 'Chief Judge'
+                    : state.teams[activeStudent.teamId].name
+                }). Choose or write your answer below.`
+              : `Wave ${wave} is live for Seat ${wave}. Watch the Teacher's screen — your turn is Wave ${
+                  activeStudent.seatIndex + 1
+                }.`}
+          </div>
+          <span className="text-xs font-semibold opacity-80">
+            Synced to Teacher Screen
+          </span>
+        </div>
+      )}
+
       {/* Teacher / Judge Quick Round Jump & Random Explainer */}
       {!projectorMode && canTeacherOrJudgeEdit && (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-[#E4E1D6] px-4 py-3">
@@ -1192,7 +1221,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                   <ParticipationPillIndicator
                     key={student.id}
                     status={status}
-                    studentName={student.name.split(' ')[0]}
+                    studentName={getStudentDisplayName(student)}
                     role={student.role}
                     compact
                   />
@@ -1355,6 +1384,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
       {state.currentRound === 5 && (
         <Round5WaveView
           investigation={state.round5}
+          teams={state.teams}
           wave={wave}
           isReveal={isReveal}
           projectorMode={projectorMode}
@@ -1369,6 +1399,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
       {state.currentRound === 6 && (
         <Round6WaveView
           boss={state.round6}
+          teams={state.teams}
           wave={wave}
           isReveal={isReveal}
           projectorMode={projectorMode}
@@ -1427,7 +1458,7 @@ const Round1WaveCard: React.FC<{
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
-          {brand.shape} {teamName} · {student.name}
+          {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
         <span className="text-xs font-semibold text-[#4A5873]">{item.topic}</span>
       </div>
@@ -1581,7 +1612,7 @@ const Round2WaveView: React.FC<{
           </div>
         </div>
         <div className="text-xs font-semibold text-[#121E36]">
-          Assigned Student: {stu.name} ({activeStage.pointsAwarded}/2 pts)
+          Assigned Student: {getStudentDisplayName(stu)} ({activeStage.pointsAwarded}/2 pts)
         </div>
       </div>
 
@@ -1690,7 +1721,7 @@ const Round3WaveCard: React.FC<{
     >
       <div className="flex items-center justify-between text-xs">
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
-          {brand.shape} {teamName} · Case #{caseNumber} ({student.name})
+          {brand.shape} {teamName} · Case #{caseNumber} ({getStudentDisplayName(student)})
         </span>
         <span className="font-mono-tabular font-bold">{caseItem.pointsAwarded}/2 pts</span>
       </div>
@@ -1801,7 +1832,7 @@ const Round4WaveCard: React.FC<{
     >
       <div className="flex items-center justify-between">
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
-          {brand.shape} {teamName} · {student.name}
+          {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
         <span className="font-mono-tabular text-xs font-bold">
           {entry.pointsAwarded}/{entry.maxPoints} pts
@@ -1861,6 +1892,7 @@ const Round4WaveCard: React.FC<{
 
 const Round5WaveView: React.FC<{
   investigation: TournamentState['round5'];
+  teams: TournamentState['teams'];
   wave: number;
   isReveal: boolean;
   projectorMode: boolean;
@@ -1875,6 +1907,7 @@ const Round5WaveView: React.FC<{
   ) => void;
 }> = ({
   investigation,
+  teams,
   wave,
   isReveal,
   projectorMode,
@@ -1944,7 +1977,7 @@ const Round5WaveView: React.FC<{
             <WaveTextStageCard
               key={`${tid}_${wave}`}
               brand={brand}
-              teamName={tid.toUpperCase()}
+              teamName={teams[tid].name}
               title={`Stage ${wave}: ${stageObj.title}`}
               student={stu}
               points={stageObj.pointsAwarded}
@@ -1963,6 +1996,7 @@ const Round5WaveView: React.FC<{
 
 const Round6WaveView: React.FC<{
   boss: TournamentState['round6'];
+  teams: TournamentState['teams'];
   wave: number;
   isReveal: boolean;
   projectorMode: boolean;
@@ -1977,6 +2011,7 @@ const Round6WaveView: React.FC<{
   ) => void;
 }> = ({
   boss,
+  teams,
   wave,
   isReveal,
   projectorMode,
@@ -2022,7 +2057,7 @@ const Round6WaveView: React.FC<{
             <WaveTextStageCard
               key={`${tid}_${wave}`}
               brand={brand}
-              teamName={tid.toUpperCase()}
+              teamName={teams[tid].name}
               title={`Stage ${wave}: ${stageObj.title}`}
               student={stu}
               points={stageObj.pointsAwarded}
@@ -2075,7 +2110,7 @@ const WaveTextStageCard: React.FC<{
     >
       <div className="flex items-center justify-between">
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
-          {brand.shape} Team {teamName} · {student.name}
+          {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
         <span className="font-mono-tabular text-xs font-bold">{points}/4 pts</span>
       </div>

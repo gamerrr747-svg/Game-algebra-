@@ -18,6 +18,7 @@ import {
   evaluateSafeNumericExpression,
   generateQuadraticProblem,
 } from '../math/quadraticEngine';
+import { getStudentDisplayName } from '../data/defaultState';
 import { MathTex } from './MathTex';
 
 interface PracticeArenaProps {
@@ -785,7 +786,7 @@ const RandomStudentChallenge: React.FC<{
 
       <div className="p-5 rounded-xl bg-[#DFF6EB]/60 border border-[#A7E3C6] space-y-2">
         <div className="text-sm font-semibold text-[#125439]">
-          Challenger: {selectedStudent?.name} · Required Method: {topic}
+          Challenger: {selectedStudent ? getStudentDisplayName(selectedStudent) : 'Student'} · Required Method: {topic}
         </div>
         <div className="text-2xl font-bold text-[#121E36]">
           <MathTex tex={prob.latexEquation} />

@@ -105,20 +105,17 @@ export function getCriterionBRubric(year: MYPYear): RubricBand[] {
   ];
 }
 
-const DEFAULT_NAMES: Record<TeamId, string[]> = {
-  alpha: ['Liam Chen', 'Maya Patel', 'Noah Kim', 'Sofia Rossi', 'Ethan Brooks', 'Zoe Alvarez'],
-  beta: ['Oliver Wright', 'Ava Nguyen', 'Lucas Silva', 'Chloe Dubois', 'Mateo Cruz', 'Hana Sato'],
-  gamma: ['Elena Popov', 'Leo Kowalski', 'Aria Singh', 'Jonas Lind', 'Nadia Haddad', 'Owen Gallagher'],
-  delta: ['Samira Ali', 'Julian Weber', 'Clara Jensen', 'Tariq Mansour', 'Freya Novak', 'Kai Tanaka'],
-};
-
-const DEFAULT_JUDGE_NAME = 'Aiden Mercer';
+export function getStudentDisplayName(stu: Pick<Student, 'name' | 'teamId' | 'seatIndex'>): string {
+  const trimmed = stu.name?.trim();
+  if (trimmed) return trimmed;
+  return stu.teamId === 'judge' ? 'Chief Judge' : `Student ${stu.seatIndex + 1}`;
+}
 
 export function createDefaultTeams(): Record<TeamId, Team> {
   return {
     alpha: {
       id: 'alpha',
-      name: 'Team Alpha',
+      name: 'Discriminant',
       colorName: 'Purple',
       accentHex: '#7C5CBF',
       surfaceHex: '#EAE4FA',
@@ -132,7 +129,7 @@ export function createDefaultTeams(): Record<TeamId, Team> {
     },
     beta: {
       id: 'beta',
-      name: 'Team Beta',
+      name: 'Factoring',
       colorName: 'Emerald Green',
       accentHex: '#2FA877',
       surfaceHex: '#DFF6EB',
@@ -146,7 +143,7 @@ export function createDefaultTeams(): Record<TeamId, Team> {
     },
     gamma: {
       id: 'gamma',
-      name: 'Team Gamma',
+      name: 'Vieta',
       colorName: 'Golden Yellow',
       accentHex: '#D4A017',
       surfaceHex: '#FEF5D4',
@@ -160,7 +157,7 @@ export function createDefaultTeams(): Record<TeamId, Team> {
     },
     delta: {
       id: 'delta',
-      name: 'Team Delta',
+      name: 'Complete the Square',
       colorName: 'Coral Red',
       accentHex: '#E05A47',
       surfaceHex: '#FDE4E1',
@@ -180,10 +177,10 @@ export function createDefaultStudents(): Student[] {
   const teamIds: TeamId[] = ['alpha', 'beta', 'gamma', 'delta'];
 
   teamIds.forEach((teamId) => {
-    DEFAULT_NAMES[teamId].forEach((name, idx) => {
+    for (let idx = 0; idx < 6; idx++) {
       students.push({
         id: `stu_${teamId}_${idx + 1}`,
-        name,
+        name: '',
         teamId,
         seatIndex: idx,
         role: TEAM_ROLES[idx],
@@ -211,13 +208,13 @@ export function createDefaultStudents(): Student[] {
           critBJustify: '',
         },
       });
-    });
+    }
   });
 
   // 25th student: Chief Judge
   students.push({
     id: 'stu_judge_1',
-    name: DEFAULT_JUDGE_NAME,
+    name: '',
     teamId: 'judge',
     seatIndex: 0,
     role: 'Chief Judge',

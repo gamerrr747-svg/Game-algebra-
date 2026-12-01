@@ -1,4 +1,14 @@
+import { getStudentDisplayName } from '../data/defaultState';
 import { ROUNDS_META, TeamId, TournamentState } from '../types/tournament';
+
+function escapeHtml(text: string): string {
+  return String(text)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export function exportTournamentCSV(state: TournamentState): void {
   const rows: string[][] = [];
@@ -61,7 +71,7 @@ export function exportTournamentCSV(state: TournamentState): void {
   state.students.forEach((stu) => {
     const teamLabel = stu.teamId === 'judge' ? 'Chief Judge' : state.teams[stu.teamId].name;
     rows.push([
-      stu.name,
+      getStudentDisplayName(stu),
       teamLabel,
       stu.role,
       String(stu.individualPoints),
@@ -98,7 +108,7 @@ export function exportStandaloneReportHTML(state: TournamentState): void {
       const t = state.teams[tid];
       const total = ROUNDS_META.reduce((sum, r) => sum + (t.roundScores[r.number] || 0), 0);
       return `<tr>
-        <td><strong>${t.name}</strong></td>
+        <td><strong>${escapeHtml(t.name)}</strong></td>
         <td>${t.roundScores[1] || 0}</td>
         <td>${t.roundScores[2] || 0}</td>
         <td>${t.roundScores[3] || 0}</td>
@@ -114,9 +124,9 @@ export function exportStandaloneReportHTML(state: TournamentState): void {
     .map((s) => {
       const teamLabel = s.teamId === 'judge' ? 'Chief Judge' : state.teams[s.teamId].name;
       return `<tr>
-        <td>${s.name}</td>
-        <td>${teamLabel}</td>
-        <td>${s.role}</td>
+        <td>${escapeHtml(getStudentDisplayName(s))}</td>
+        <td>${escapeHtml(teamLabel)}</td>
+        <td>${escapeHtml(s.role)}</td>
         <td>${s.individualPoints}</td>
         <td>${s.questionsCorrect}/${s.questionsAttempted}</td>
         <td>${s.criterionALevel !== null ? s.criterionALevel : 'Pending'}</td>

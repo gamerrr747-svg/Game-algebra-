@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo } from 'react';
 import confetti from 'canvas-confetti';
 import { Award, Medal, Trophy } from 'lucide-react';
-import { ROUNDS_META, Student, TeamId, TournamentState } from '../types/tournament';
+import { getStudentDisplayName } from '../data/defaultState';
+import { ROUNDS_META, TeamId, TournamentState } from '../types/tournament';
 
 interface LeaderboardViewProps {
   state: TournamentState;
@@ -83,7 +84,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ state }) => {
       const overrideId = state.awardOverrides[key];
       if (!overrideId) return defaultLabel;
       const stu = state.students.find((s) => s.id === overrideId);
-      if (stu) return stu.name;
+      if (stu) return getStudentDisplayName(stu);
       const tm = state.teams[overrideId as TeamId];
       return tm ? tm.name : defaultLabel;
     };
@@ -98,7 +99,7 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ state }) => {
       {
         key: 'investigator',
         title: 'Best Mathematical Investigator',
-        recipient: resolveName('investigator', byCritB?.name || 'TBD'),
+        recipient: resolveName('investigator', byCritB ? getStudentDisplayName(byCritB) : 'TBD'),
         metric: `Reasoning & Pattern Score: ${byCritB?.reasoningScore ?? 0}`,
       },
       {
@@ -110,19 +111,19 @@ export const LeaderboardView: React.FC<LeaderboardViewProps> = ({ state }) => {
       {
         key: 'detective',
         title: 'Best Error Detective',
-        recipient: resolveName('detective', bestDetective?.name || 'TBD'),
+        recipient: resolveName('detective', bestDetective ? getStudentDisplayName(bestDetective) : 'TBD'),
         metric: `Round 3 Audit: ${r3Best?.pointsAwarded ?? 0}/2 pts`,
       },
       {
         key: 'improved',
         title: 'Most Improved Student',
-        recipient: resolveName('improved', mostImproved?.name || 'TBD'),
+        recipient: resolveName('improved', mostImproved ? getStudentDisplayName(mostImproved) : 'TBD'),
         metric: `${mostImproved?.criterionBEvidence.length ?? 0} investigation milestones logged`,
       },
       {
         key: 'explanation',
         title: 'Best Mathematical Explanation',
-        recipient: resolveName('explanation', byExpl?.name || 'TBD'),
+        recipient: resolveName('explanation', byExpl ? getStudentDisplayName(byExpl) : 'TBD'),
         metric: `${byExpl?.explanationCount ?? 0} oral explanations delivered`,
       },
     ];

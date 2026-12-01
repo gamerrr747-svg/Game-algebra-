@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardList, FileText, Printer, ShieldCheck } from 'lucide-react';
-import { getCriterionARubric, getCriterionBRubric } from '../data/defaultState';
+import { getCriterionARubric, getCriterionBRubric, getStudentDisplayName } from '../data/defaultState';
 import { checkStudentRoots, generateQuadraticProblem } from '../math/quadraticEngine';
 import { MYPYear, ROUNDS_META, Student, TeamId, TournamentState, UserPerspective } from '../types/tournament';
 import { MathTex } from './MathTex';
@@ -22,13 +22,18 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
   onUpdateState,
   onSound,
 }) => {
-  const [subTab, setSubTab] = useState<AssessmentSubTab>('matrix');
+  const [subTab, setSubTab] = useState<AssessmentSubTab>(
+    perspective === 'student' ? 'exit-ticket' : 'matrix'
+  );
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
     perspective === 'student' ? activeStudentId : state.students[0].id
   );
 
+  const isStudentView = perspective === 'student';
+  const effectiveSubTab: AssessmentSubTab = isStudentView ? 'exit-ticket' : subTab;
+  const effectiveStudentId = isStudentView ? activeStudentId : selectedStudentId;
   const isTeacher = perspective === 'teacher';
-  const targetStudent = state.students.find((s) => s.id === selectedStudentId) || state.students[0];
+  const targetStudent = state.students.find((s) => s.id === effectiveStudentId) || state.students[0];
 
   // Deterministic per-student Exit Ticket questions (4 Criterion A + 1 Criterion B)
   const exitTicketProblems = useMemo(() => {
@@ -122,59 +127,63 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-medium text-[#4A5873]">MYP Year:</span>
-          {([1, 3, 5] as MYPYear[]).map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              disabled={!isTeacher}
-              onClick={() => onUpdateState((p) => ({ ...p, mypYear: yr }))}
-              className={`px-3 py-1.5 rounded-lg font-semibold border ${
-                state.mypYear === yr
-                  ? 'bg-[#121E36] text-white border-[#121E36]'
-                  : 'bg-white text-[#4A5873] border-[#E4E1D6]'
-              } ${isTeacher ? 'cursor-pointer' : 'opacity-75 cursor-not-allowed'}`}
-            >
-              Year {yr}
-            </button>
-          ))}
-        </div>
+        {!isStudentView && (
+          <div className="flex items-center gap-2 text-xs">
+            <span className="font-medium text-[#4A5873]">MYP Year:</span>
+            {([1, 3, 5] as MYPYear[]).map((yr) => (
+              <button
+                key={yr}
+                type="button"
+                disabled={!isTeacher}
+                onClick={() => onUpdateState((p) => ({ ...p, mypYear: yr }))}
+                className={`px-3 py-1.5 rounded-lg font-semibold border ${
+                  state.mypYear === yr
+                    ? 'bg-[#121E36] text-white border-[#121E36]'
+                    : 'bg-white text-[#4A5873] border-[#E4E1D6]'
+                } ${isTeacher ? 'cursor-pointer' : 'opacity-75 cursor-not-allowed'}`}
+              >
+                Year {yr}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Sub-navigation */}
-      <div className="no-print flex flex-wrap items-center gap-2 border-b border-[#E4E1D6] pb-3">
-        {[
-          { id: 'matrix', label: 'Participation Matrix (24 + Judge)', Icon: ClipboardList },
-          { id: 'rubrics', label: 'MYP Criterion A & B Rubrics', Icon: FileText },
-          { id: 'exit-ticket', label: 'Individual Exit Tickets', Icon: CheckCircle2 },
-          { id: 'judge-tasks', label: 'Chief Judge Equivalent Tasks', Icon: ShieldCheck },
-          { id: 'reports', label: 'Teacher Grading & Print Reports', Icon: Printer },
-        ].map((tab) => {
-          const Icon = tab.Icon;
-          const active = subTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSubTab(tab.id as AssessmentSubTab)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
-                active
-                  ? 'bg-[#121E36] text-white border-[#121E36]'
-                  : 'bg-white text-[#4A5873] border-[#E4E1D6] hover:text-[#121E36]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Sub-navigation (Staff only; students see Exit Ticket only) */}
+      {!isStudentView && (
+        <div className="no-print flex flex-wrap items-center gap-2 border-b border-[#E4E1D6] pb-3">
+          {[
+            { id: 'matrix', label: 'Participation Matrix (24 + Judge)', Icon: ClipboardList },
+            { id: 'rubrics', label: 'MYP Criterion A & B Rubrics', Icon: FileText },
+            { id: 'exit-ticket', label: 'Individual Exit Tickets', Icon: CheckCircle2 },
+            { id: 'judge-tasks', label: 'Chief Judge Equivalent Tasks', Icon: ShieldCheck },
+            { id: 'reports', label: 'Teacher Grading & Print Reports', Icon: Printer },
+          ].map((tab) => {
+            const Icon = tab.Icon;
+            const active = effectiveSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSubTab(tab.id as AssessmentSubTab)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+                  active
+                    ? 'bg-[#121E36] text-white border-[#121E36]'
+                    : 'bg-white text-[#4A5873] border-[#E4E1D6] hover:text-[#121E36]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ====================================================================
           1. PARTICIPATION MATRIX
       ==================================================================== */}
-      {subTab === 'matrix' && (
+      {effectiveSubTab === 'matrix' && (
         <section className="space-y-4">
           <div className="rounded-2xl border border-[#E4E1D6] bg-white overflow-x-auto">
             <table className="w-full text-xs border-collapse">
@@ -205,7 +214,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
                   return (
                     <tr key={stu.id} className="hover:bg-[#FDFBF7]">
                       <td className="py-2.5 px-4 font-semibold text-[#121E36]">
-                        {stu.name}
+                        {getStudentDisplayName(stu)}
                         {stu.accommodations.length > 0 && (
                           <div className="text-[10px] font-normal text-[#4A5873]">
                             Accom: {stu.accommodations.join(', ')}
@@ -253,7 +262,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       {/* ====================================================================
           2. TASK-SPECIFIC MYP RUBRICS
       ==================================================================== */}
-      {subTab === 'rubrics' && (
+      {effectiveSubTab === 'rubrics' && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-2xl border border-[#E4E1D6] bg-white p-6 space-y-4">
             <div>
@@ -300,29 +309,30 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       {/* ====================================================================
           3. INDIVIDUAL EXIT TICKETS (4 Crit A + 1 Crit B Investigation)
       ==================================================================== */}
-      {subTab === 'exit-ticket' && (
+      {effectiveSubTab === 'exit-ticket' && (
         <section className="rounded-2xl border border-[#E4E1D6] bg-white p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E4E1D6] pb-4">
             <div>
               <h2 className="font-display text-2xl font-bold">
-                Individual Exit Ticket — {targetStudent.name}
+                Individual Exit Ticket — {getStudentDisplayName(targetStudent)}
               </h2>
               <p className="text-xs text-[#4A5873]">
                 Four independent Criterion A tasks across all quadratic methods + one Criterion B pattern investigation.
               </p>
             </div>
-            <select
-              disabled={perspective === 'student'}
-              value={targetStudent.id}
-              onChange={(e) => setSelectedStudentId(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-semibold bg-white"
-            >
-              {state.students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.teamId === 'judge' ? 'Chief Judge' : state.teams[s.teamId].name})
-                </option>
-              ))}
-            </select>
+            {!isStudentView && (
+              <select
+                value={targetStudent.id}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                className="px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-semibold bg-white"
+              >
+                {state.students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {getStudentDisplayName(s)} ({s.teamId === 'judge' ? 'Chief Judge' : state.teams[s.teamId].name})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -411,7 +421,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       {/* ====================================================================
           4. CHIEF JUDGE EQUIVALENT ASSESSMENT TASKS
       ==================================================================== */}
-      {subTab === 'judge-tasks' && (
+      {effectiveSubTab === 'judge-tasks' && (
         <section className="space-y-4">
           <div className="rounded-2xl border border-[#E4E1D6] bg-white p-6 space-y-4">
             <h2 className="font-display text-2xl font-bold">
@@ -427,7 +437,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
                 <JudgeTaskCard
                   key={jt.id}
                   task={jt}
-                  studentName={judgeStu?.name || 'Chief Judge'}
+                  studentName={judgeStu ? getStudentDisplayName(judgeStu) : 'Chief Judge'}
                   onSave={(ansA, respB) => {
                     const okA = checkStudentRoots(ansA, jt.criterionATask);
                     onUpdateState((prev) => {
@@ -464,7 +474,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
       {/* ====================================================================
           5. TEACHER MYP GRADING & PRINTABLE REPORTS
       ==================================================================== */}
-      {subTab === 'reports' && (
+      {effectiveSubTab === 'reports' && (
         <section className="space-y-6">
           <div className="no-print rounded-2xl border border-[#E4E1D6] bg-white p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -476,7 +486,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
               >
                 {state.students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.teamId === 'judge' ? 'Chief Judge' : state.teams[s.teamId].name})
+                    {getStudentDisplayName(s)} ({s.teamId === 'judge' ? 'Chief Judge' : state.teams[s.teamId].name})
                   </option>
                 ))}
               </select>
@@ -497,7 +507,7 @@ export const AssessmentView: React.FC<AssessmentViewProps> = ({
                   Quadratic League · IB MYP Year {state.mypYear} Individual Assessment Report
                 </div>
                 <h2 className="font-display text-3xl font-bold text-[#121E36] mt-1">
-                  {targetStudent.name}
+                  {getStudentDisplayName(targetStudent)}
                 </h2>
                 <div className="text-xs text-[#4A5873] mt-1">
                   {targetStudent.teamId === 'judge'

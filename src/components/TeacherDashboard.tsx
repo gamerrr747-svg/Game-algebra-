@@ -24,6 +24,7 @@ import {
   TournamentState,
 } from '../types/tournament';
 import { generateQuadraticProblem } from '../math/quadraticEngine';
+import { getStudentDisplayName } from '../data/defaultState';
 import { exportStandaloneReportHTML, exportTournamentCSV } from '../utils/export';
 import { MathTex } from './MathTex';
 
@@ -87,7 +88,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       next.judgeHistory.push({
         lesson: next.currentLesson,
         studentId: incoming.id,
-        studentName: incoming.name,
+        studentName: getStudentDisplayName(incoming),
       });
 
       // Add equivalent assessment task for the new Chief Judge if not already created for this lesson
@@ -372,7 +373,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               >
                 {state.students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.teamId === 'judge' ? 'Current Judge' : state.teams[s.teamId].name})
+                    {getStudentDisplayName(s)} ({s.teamId === 'judge' ? 'Current Judge' : state.teams[s.teamId].name})
                   </option>
                 ))}
               </select>
@@ -515,9 +516,40 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl font-bold text-[#121E36]">
-            Editable Teams, Students & Accessibility Accommodations
+            Editable Groups, Students (24 + Chief Judge) &amp; Accommodations
           </h2>
         </div>
+
+        {/* Editable Chief Judge Slot */}
+        {(() => {
+          const judge = state.students.find((s) => s.id === state.chiefJudgeId);
+          if (!judge) return null;
+          return (
+            <div className="rounded-2xl border border-[#C7B8EE] bg-[#EAE4FA]/60 p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs font-bold text-[#3B2373]">Chief Judge Slot:</span>
+                <input
+                  type="text"
+                  value={judge.name}
+                  placeholder="Enter Chief Judge student name..."
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onUpdateState((prev) => {
+                      const next = structuredClone(prev);
+                      const target = next.students.find((x) => x.id === judge.id);
+                      if (target) target.name = val;
+                      return next;
+                    });
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-[#C7B8EE] bg-white text-xs font-semibold text-[#121E36] w-56 placeholder:font-normal"
+                />
+              </div>
+              <span className="text-xs text-[#4A5873]">
+                All 25 names start blank so you can enter your class roster.
+              </span>
+            </div>
+          );
+        })()}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {TEAM_IDS.map((tid) => {
@@ -557,6 +589,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                         <input
                           type="text"
                           value={stu.name}
+                          placeholder={`Enter ${getStudentDisplayName(stu)} name...`}
                           onChange={(e) => {
                             const val = e.target.value;
                             onUpdateState((prev) => {
@@ -566,7 +599,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               return next;
                             });
                           }}
-                          className="px-2.5 py-1 rounded border border-[#E4E1D6] text-xs font-semibold text-[#121E36] w-40"
+                          className="px-2.5 py-1 rounded border border-[#E4E1D6] text-xs font-semibold text-[#121E36] w-44 placeholder:font-normal"
                         />
                         <select
                           value={stu.role}
