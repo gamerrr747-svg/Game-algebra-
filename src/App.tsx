@@ -13,7 +13,6 @@ import {
   TeamId,
   TeamMessage,
   TeamMessageKind,
-  TournamentMode,
   TournamentState,
   UserPerspective,
 } from './types/tournament';
@@ -24,7 +23,6 @@ import {
 } from './math/quadraticEngine';
 import { AccessGate } from './components/AccessGate';
 import { Header, ActiveTab } from './components/Header';
-import { MultiplayerBar } from './components/MultiplayerBar';
 import { TournamentArena } from './components/TournamentArena';
 import { PracticeArena } from './components/PracticeArena';
 import { LeaderboardView } from './components/LeaderboardView';
@@ -42,6 +40,25 @@ const EMPTY_TEAM_MESSAGES: Record<TeamId, TeamMessage[]> = {
   gamma: [],
   delta: [],
 };
+
+function detectPortalModeFromUrl(): 'student' | 'host' {
+  if (typeof window === 'undefined') return 'student';
+  const path = window.location.pathname.toLowerCase();
+  if (
+    path.startsWith('/host') ||
+    path.startsWith('/teacher') ||
+    path.startsWith('/judge') ||
+    path.startsWith('/staff')
+  ) {
+    return 'host';
+  }
+  const params = new URLSearchParams(window.location.search);
+  const portalParam = (params.get('portal') || params.get('role') || '').toLowerCase();
+  if (portalParam === 'host' || portalParam === 'teacher' || portalParam === 'judge') {
+    return 'host';
+  }
+  return 'student';
+}
 
 function loadInitialState(): TournamentState {
   try {
@@ -107,21 +124,38 @@ function recomputeTeamScoreOnHost(
 
 export default function App() {
   const [state, setState] = useState<TournamentState>(loadInitialState);
+  const [portalMode, setPortalMode] = useState<'student' | 'host'>(detectPortalModeFromUrl);
   const [accessMode, setAccessMode] = useState<'gate' | 'app'>('gate');
   const [staffToken, setStaffToken] = useState<string | null>(null);
   const [perspective, setPerspective] = useState<UserPerspective>('teacher');
   const [activeStudentId, setActiveStudentId] = useState<string>('stu_judge_1');
   const [activeStudentName, setActiveStudentName] = useState<string>('');
   const [waitingForHost, setWaitingForHost] = useState<boolean>(false);
-  const [hostConnected, setHostConnected] = useState<boolean>(false);
   const [claimedSeatIds, setClaimedSeatIds] = useState<string[]>([]);
   const [gateError, setGateError] = useState<string | null>(null);
   const [teamMessages, setTeamMessages] = useState<Record<TeamId, TeamMessage[]>>(EMPTY_TEAM_MESSAGES);
 
+  useEffect(() => {
+    const onPopState = () => {
+      setPortalMode(detectPortalModeFromUrl());
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleSwitchPortal = useCallback((mode: 'student' | 'host') => {
+    const targetPath = mode === 'host' ? '/host' : '/student';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', targetPath);
+    }
+    setGateError(null);
+    setPortalMode(mode);
+  }, []);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournament');
+  const [setupSubTab, setSetupSubTab] = useState<'controls' | 'assessment' | 'practice' | 'judge'>('controls');
   const [projectorMode, setProjectorMode] = useState(false);
   const [muted, setMuted] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const isRemoteSyncRef = useRef(false);
@@ -157,14 +191,6 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [state.timerRunning, perspective]);
-
-  useEffect(() => {
-    const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
 
   const handleUpdateState = useCallback(
     (updater: (prev: TournamentState) => TournamentState) => {
@@ -531,7 +557,6 @@ export default function App() {
           }
 
           if (msg.type === 'room:created' || msg.type === 'room:joined') {
-            setHostConnected(Boolean(msg.hostConnected));
             if (Array.isArray(msg.claimedSeatIds)) {
               setClaimedSeatIds(msg.claimedSeatIds);
             }
@@ -570,7 +595,6 @@ export default function App() {
           }
 
           if (msg.type === 'room:presence') {
-            setHostConnected(Boolean(msg.hostConnected));
             if (Array.isArray(msg.claimedSeatIds)) {
               setClaimedSeatIds(msg.claimedSeatIds);
             }
@@ -579,7 +603,6 @@ export default function App() {
 
           if (msg.type === 'state:updated' && msg.state) {
             setWaitingForHost(false);
-            setHostConnected(Boolean(msg.hostConnected ?? true));
             if (Array.isArray(msg.claimedSeatIds)) {
               setClaimedSeatIds(msg.claimedSeatIds);
             }
@@ -685,10 +708,12 @@ export default function App() {
       wsRef.current.close();
       wsRef.current = null;
     }
+    const targetMode = perspective === 'student' ? 'student' : 'host';
     setStaffToken(null);
     setWaitingForHost(false);
     setProjectorMode(false);
     setActiveTab('tournament');
+    handleSwitchPortal(targetMode);
     setAccessMode('gate');
   };
 
@@ -703,14 +728,6 @@ export default function App() {
     const nextMuted = !muted;
     soundFX.muted = nextMuted;
     setMuted(nextMuted);
-  };
-
-  const handleToggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().catch(() => {});
-    } else {
-      document.exitFullscreen?.().catch(() => {});
-    }
   };
 
   const handleRotateRoles = () => {
@@ -829,6 +846,8 @@ export default function App() {
   if (accessMode === 'gate' || (perspective !== 'student' && !staffToken)) {
     return (
       <AccessGate
+        portalMode={portalMode}
+        onSwitchPortal={handleSwitchPortal}
         externalError={gateError}
         onAuthenticatedStaff={(role, token) => {
           setGateError(null);
@@ -858,6 +877,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FDFBF7] text-[#121E36] flex flex-col">
       <Header
+        state={state}
         activeTab={effectiveTab}
         onSelectTab={(t) => {
           if (perspective === 'student' && t !== 'tournament' && t !== 'leaderboard') {
@@ -867,55 +887,36 @@ export default function App() {
           if (t !== 'tournament') setProjectorMode(false);
         }}
         perspective={perspective}
+        activeStudentId={activeStudentId}
+        activeStudentName={activeStudentName}
+        claimedSeatIds={claimedSeatIds}
         projectorMode={projectorMode}
         onToggleProjector={() => {
           if (perspective === 'student') return;
           setActiveTab('tournament');
           setProjectorMode((p) => !p);
         }}
-        onLogout={handleLogout}
-      />
-
-      <MultiplayerBar
-        state={state}
-        perspective={perspective}
-        activeStudentId={activeStudentId}
-        activeStudentName={activeStudentName}
-        claimedSeatIds={claimedSeatIds}
-        hostConnected={hostConnected}
         muted={muted}
         onToggleMute={handleToggleMute}
-        isFullscreen={isFullscreen}
-        onToggleFullscreen={handleToggleFullscreen}
-        onSetTournamentMode={(m: TournamentMode) => {
-          if (perspective === 'student') return;
-          handleUpdateState((p) => ({
-            ...p,
-            mode: m,
-            currentLesson: m === '80min' && p.currentLesson === 3 ? 2 : p.currentLesson,
-          }));
-        }}
         onLogout={handleLogout}
       />
 
       <div className="flex-1">
         {perspective === 'student' && waitingForHost && effectiveTab === 'tournament' ? (
-          <main className="max-w-2xl mx-auto px-4 py-12">
-            <div className="rounded-3xl border-2 border-[#46178F] bg-white p-8 text-center space-y-5 shadow-lg">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#EAE4FA] text-[#46178F] flex items-center justify-center">
-                <Clock className="w-7 h-7" />
+          <main className="max-w-lg mx-auto px-4 py-12">
+            <div className="rounded-3xl border-2 border-[#46178F] bg-white p-8 text-center space-y-4 shadow-lg">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-[#EAE4FA] text-[#46178F] flex items-center justify-center">
+                <Clock className="w-6 h-6" />
               </div>
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#26890C] bg-[#DFF6EB] px-3 py-1 rounded-lg">
-                  <Users className="w-3.5 h-3.5" /> Connected as {activeStudentName || 'Student'}
-                </div>
-                <h1 className="font-display text-3xl font-bold text-[#121E36]">
-                  Waiting for Teacher to Start
-                </h1>
-                <p className="text-sm text-[#4A5873]">
-                  Your screen will automatically show the Rules Briefing and live questions as soon as the Teacher opens the competition.
-                </p>
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#26890C] bg-[#DFF6EB] px-3 py-1 rounded-lg">
+                <Users className="w-3.5 h-3.5" /> {activeStudentName || 'Student'}
               </div>
+              <h1 className="font-display text-2xl font-bold text-[#121E36]">
+                Waiting for Teacher to Start
+              </h1>
+              <p className="text-sm text-[#4A5873]">
+                Questions will appear here automatically when the match starts.
+              </p>
             </div>
           </main>
         ) : (
@@ -940,66 +941,122 @@ export default function App() {
 
             {effectiveTab === 'leaderboard' && <LeaderboardView state={state} />}
 
-            {effectiveTab === 'practice' && perspective !== 'student' && (
-              <PracticeArena state={state} onSound={handleSound} />
-            )}
+            {effectiveTab === 'setup' && perspective !== 'student' && (
+              <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {perspective === 'teacher' && (
+                      <button
+                        type="button"
+                        onClick={() => setSetupSubTab('controls')}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                          setupSubTab === 'controls'
+                            ? 'bg-[#46178F] text-white'
+                            : 'bg-white border border-[#E4E1D6] text-[#4A5873]'
+                        }`}
+                      >
+                        Teams &amp; Controls
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSetupSubTab('judge')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                        setupSubTab === 'judge' || (perspective === 'judge' && setupSubTab === 'controls')
+                          ? 'bg-[#46178F] text-white'
+                          : 'bg-white border border-[#E4E1D6] text-[#4A5873]'
+                      }`}
+                    >
+                      Chief Judge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSetupSubTab('assessment')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                        setupSubTab === 'assessment'
+                          ? 'bg-[#46178F] text-white'
+                          : 'bg-white border border-[#E4E1D6] text-[#4A5873]'
+                      }`}
+                    >
+                      MYP Assessment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSetupSubTab('practice')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
+                        setupSubTab === 'practice'
+                          ? 'bg-[#46178F] text-white'
+                          : 'bg-white border border-[#E4E1D6] text-[#4A5873]'
+                      }`}
+                    >
+                      Practice
+                    </button>
+                  </div>
 
-            {effectiveTab === 'assessment' && perspective !== 'student' && (
-              <AssessmentView
-                state={state}
-                perspective={perspective}
-                activeStudentId={activeStudentId}
-                onUpdateState={handleUpdateState}
-                onSound={handleSound}
-              />
-            )}
+                  <div className="flex items-center gap-1 p-1 bg-[#F3F1EA] rounded-xl text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateState((p) => ({
+                          ...p,
+                          mode: '80min',
+                          currentLesson: p.currentLesson === 3 ? 2 : p.currentLesson,
+                        }))
+                      }
+                      className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${
+                        state.mode === '80min' ? 'bg-white text-[#121E36] shadow-xs' : 'text-[#4A5873]'
+                      }`}
+                    >
+                      80 min
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateState((p) => ({ ...p, mode: '120min' }))}
+                      className={`px-3 py-1 rounded-lg font-semibold cursor-pointer ${
+                        state.mode === '120min' ? 'bg-white text-[#121E36] shadow-xs' : 'text-[#4A5873]'
+                      }`}
+                    >
+                      120 min
+                    </button>
+                  </div>
+                </div>
 
-            {effectiveTab === 'controls' && perspective !== 'student' && (
-              <main className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-8">
-                {perspective === 'judge' && (
+                {setupSubTab === 'controls' && perspective === 'teacher' && (
+                  <TeacherDashboard
+                    state={state}
+                    staffToken={staffToken}
+                    onUpdateState={handleUpdateState}
+                    onRegenerateQuestions={handleRegenerateQuestions}
+                    onRotateRoles={handleRotateRoles}
+                    onResetTournament={handleResetTournament}
+                    onSound={handleSound}
+                  />
+                )}
+
+                {(setupSubTab === 'judge' || (perspective === 'judge' && setupSubTab === 'controls')) && (
                   <JudgeDashboard
                     state={state}
                     onUpdateState={handleUpdateState}
                     onGoToTournament={() => setActiveTab('tournament')}
                   />
                 )}
-                {perspective === 'teacher' && (
-                  <>
-                    <TeacherDashboard
-                      state={state}
-                      staffToken={staffToken}
-                      onUpdateState={handleUpdateState}
-                      onRegenerateQuestions={handleRegenerateQuestions}
-                      onRotateRoles={handleRotateRoles}
-                      onResetTournament={handleResetTournament}
-                      onSound={handleSound}
-                    />
-                    <JudgeDashboard
-                      state={state}
-                      onUpdateState={handleUpdateState}
-                      onGoToTournament={() => setActiveTab('tournament')}
-                    />
-                  </>
+
+                {setupSubTab === 'assessment' && (
+                  <AssessmentView
+                    state={state}
+                    perspective={perspective}
+                    activeStudentId={activeStudentId}
+                    onUpdateState={handleUpdateState}
+                    onSound={handleSound}
+                  />
                 )}
-              </main>
+
+                {setupSubTab === 'practice' && <PracticeArena state={state} onSound={handleSound} />}
+              </div>
             )}
           </>
         )}
       </div>
-
-      <footer className="no-print border-t border-[#E4E1D6] bg-[#FDFBF7] py-4 px-4 sm:px-8 text-xs text-[#4A5873]">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2">
-          <span>
-            Quadratic League · Grade 8 IB MYP Mathematics ·{' '}
-            {state.mode === '80min' ? '80-Minute (2 Lessons)' : '120-Minute (3 Lessons)'}
-          </span>
-          <span>
-            {perspective === 'student'
-              ? 'Student Live Sync · Questions controlled by Teacher screen'
-              : 'Teacher & Chief Judge Console · Criterion A & B assessed independently'}
-          </span>
-        </div>
-      </footer>
     </div>
   );
 }

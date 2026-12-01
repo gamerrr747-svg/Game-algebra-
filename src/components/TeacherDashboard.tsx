@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
   FileCode2,
+  Link2,
   Play,
   Pause,
   RefreshCw,
@@ -57,6 +60,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [scoreReason, setScoreReason] = useState('');
   const [newJudgeCode, setNewJudgeCode] = useState('');
   const [judgeCodeMsg, setJudgeCodeMsg] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState<'student' | 'host' | null>(null);
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const studentUrl = `${origin}/student`;
+  const hostUrl = `${origin}/host`;
+
+  const handleCopyLink = async (kind: 'student' | 'host', url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(kind);
+      window.setTimeout(() => setCopiedLink((cur) => (cur === kind ? null : cur)), 2000);
+    } catch {
+      // clipboard blocked in restricted iframe
+    }
+  };
 
   const handleToggleTopic = (topic: QuadraticTopic) => {
     const exists = state.enabledTopics.includes(topic);
@@ -161,6 +179,45 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
   return (
     <div className="space-y-8">
+      {/* Two Access Links Strip */}
+      <section className="rounded-2xl border border-[#E4E1D6] bg-white p-5 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-bold text-[#121E36]">
+          <Link2 className="w-4 h-4 text-[#46178F]" />
+          <span>Separate Links (Students vs. Teacher &amp; Judge)</span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#A7E3C6] bg-[#DFF6EB]/50 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-[#104D33]">Student Link</div>
+              <div className="text-xs font-mono-tabular text-[#121E36] truncate">{studentUrl}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyLink('student', studentUrl)}
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#26890C] text-white text-xs font-semibold cursor-pointer"
+            >
+              {copiedLink === 'student' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink === 'student' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#C7B8EE] bg-[#EAE4FA]/50 px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold text-[#3B2373]">Teacher &amp; Chief Judge Link</div>
+              <div className="text-xs font-mono-tabular text-[#121E36] truncate">{hostUrl}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopyLink('host', hostUrl)}
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#46178F] text-white text-xs font-semibold cursor-pointer"
+            >
+              {copiedLink === 'host' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink === 'host' ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </div>
+      </section>
+
       {/* Top Action Strip: Start, Timer, Exports, Reset */}
       <section className="rounded-2xl border border-[#E4E1D6] bg-white p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
         <div>
