@@ -234,50 +234,14 @@ async function startServer() {
     return res.status(401).json({ error: 'Invalid Teacher or Chief Judge code.' });
   });
 
-  // Public read-only classroom lobby metadata (group names + taken seat IDs; zero question/answer data)
-  app.get('/api/classroom', (_req, res) => {
-    const room = rooms.get(DEFAULT_ROOM_CODE);
-    if (!room) {
-      return res.json({
-        hostConnected: false,
-        connectedCount: 0,
-        claimedSeatIds: [],
-        teamNames: null,
-        studentNames: null,
-      });
-    }
-    const st = room.state as {
-      teams?: Record<string, { name?: string }>;
-      students?: Array<{ id?: string; name?: string }>;
-    } | null;
-
-    const teamNames = st?.teams
-      ? {
-          alpha: st.teams.alpha?.name || 'Discriminant',
-          beta: st.teams.beta?.name || 'Factoring',
-          gamma: st.teams.gamma?.name || 'Vieta',
-          delta: st.teams.delta?.name || 'Complete the Square',
-        }
-      : null;
-
-    const studentNames = Array.isArray(st?.students)
-      ? Object.fromEntries(
-          st.students
-            .filter((s) => typeof s.id === 'string' && typeof s.name === 'string' && s.name.trim().length > 0)
-            .map((s) => [s.id!, s.name!.trim()])
-        )
-      : null;
-
-    return res.json({
-      hostConnected: room.hostConnected,
-      connectedCount: room.clients.size,
-      claimedSeatIds: Object.keys(room.claimedSeats),
-      teamNames,
-      studentNames,
-    });
-  });
-
+  // Protected room status endpoint (Teacher / Chief Judge only)
   app.get('/api/rooms/:code', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const auth = verifySessionToken(token);
+    if (!auth || (auth.role !== 'teacher' && auth.role !== 'judge')) {
+      return res.status(403).json({ error: 'Teacher or Chief Judge authentication required.' });
+    }
     const code = String(req.params.code || '').toUpperCase().trim() || DEFAULT_ROOM_CODE;
     const room = rooms.get(code);
     if (!room) {
@@ -287,7 +251,6 @@ async function startServer() {
       code: room.code,
       hostConnected: room.hostConnected,
       connectedCount: room.clients.size,
-      claimedSeats: room.claimedSeats,
     });
   });
 
@@ -302,13 +265,13 @@ async function startServer() {
       try {
         const msg = JSON.parse(raw.toString());
 
-        if (msg.type === 'room:create') {
+        if (msg.type === 'room:create' || msg.type === 'room:join') {
           const auth = verifySessionToken(msg.token);
           if (!auth || (auth.role !== 'teacher' && auth.role !== 'judge')) {
             ws.send(
               JSON.stringify({
                 type: 'room:error',
-                message: 'Valid Teacher or Chief Judge authentication required to host a room.',
+                message: 'Valid Teacher or Chief Judge authentication required.',
               })
             );
             return;
@@ -321,7 +284,7 @@ async function startServer() {
               code,
               hostClientId: clientId,
               hostConnected: true,
-              state: msg.state,
+              state: msg.state || null,
               clients: new Map(),
               claimedSeats: {},
               updatedAt: Date.now(),
@@ -330,7 +293,7 @@ async function startServer() {
           } else {
             room.hostClientId = clientId;
             room.hostConnected = true;
-            if (msg.state) {
+            if (msg.type === 'room:create' && msg.state) {
               room.state = msg.state;
             }
             room.updatedAt = Date.now();
@@ -346,121 +309,12 @@ async function startServer() {
 
           ws.send(
             JSON.stringify({
-              type: 'room:created',
+              type: msg.type === 'room:create' ? 'room:created' : 'room:joined',
               code,
               clientId,
               hostConnected: true,
-              claimedSeats: room.claimedSeats,
-              connectedCount: room.clients.size,
-            })
-          );
-
-          // Push host state immediately to any students waiting in the classroom
-          if (room.state) {
-            broadcastRoom(
-              room,
-              { type: 'state:updated', state: room.state, hostConnected: true },
-              clientId
-            );
-          }
-          broadcastRoom(
-            room,
-            {
-              type: 'room:presence',
-              hostConnected: room.hostConnected,
-              claimedSeats: room.claimedSeats,
-              connectedCount: room.clients.size,
-            },
-            clientId
-          );
-          return;
-        }
-
-        if (msg.type === 'room:join') {
-          const code = String(msg.code || DEFAULT_ROOM_CODE).toUpperCase().trim() || DEFAULT_ROOM_CODE;
-          let room = rooms.get(code);
-
-          let role: 'teacher' | 'judge' | 'student' = 'student';
-          if (msg.role === 'teacher' || msg.role === 'judge') {
-            const auth = verifySessionToken(msg.token);
-            if (!auth) {
-              ws.send(
-                JSON.stringify({
-                  type: 'room:error',
-                  message: 'Teacher/Judge token invalid.',
-                })
-              );
-              return;
-            }
-            role = auth.role;
-          }
-
-          if (!room) {
-            // Allow students to join the live classroom waiting room even before Teacher logs in
-            if (code === DEFAULT_ROOM_CODE) {
-              room = {
-                code: DEFAULT_ROOM_CODE,
-                hostClientId: null,
-                hostConnected: false,
-                state: null,
-                clients: new Map(),
-                claimedSeats: {},
-                updatedAt: Date.now(),
-              };
-              rooms.set(DEFAULT_ROOM_CODE, room);
-            } else {
-              ws.send(JSON.stringify({ type: 'room:error', message: 'Classroom session not found.' }));
-              return;
-            }
-          }
-
-          const requestedStudentId = typeof msg.studentId === 'string' ? msg.studentId.trim() : undefined;
-
-          if (role === 'student') {
-            if (!requestedStudentId || !VALID_STUDENT_ID_RE.test(requestedStudentId)) {
-              ws.send(
-                JSON.stringify({
-                  type: 'room:error',
-                  message: 'Please select a valid Group and Student Number (1–6).',
-                })
-              );
-              return;
-            }
-            const existingClaim = room.claimedSeats[requestedStudentId];
-            if (existingClaim && existingClaim !== clientId && room.clients.has(existingClaim)) {
-              ws.send(
-                JSON.stringify({
-                  type: 'room:error',
-                  message: 'That Group & Student Number is already claimed on another active device.',
-                })
-              );
-              return;
-            }
-            Object.entries(room.claimedSeats).forEach(([sid, cid]) => {
-              if (cid === clientId && sid !== requestedStudentId) {
-                delete room.claimedSeats[sid];
-              }
-            });
-            room.claimedSeats[requestedStudentId] = clientId;
-          }
-
-          room.clients.set(clientId, {
-            ws,
-            clientId,
-            role,
-            studentId: requestedStudentId,
-            displayName: typeof msg.displayName === 'string' ? msg.displayName : undefined,
-          });
-          activeRoomCode = code;
-
-          ws.send(
-            JSON.stringify({
-              type: 'room:joined',
-              code,
-              clientId,
-              hostConnected: room.hostConnected,
               state: room.state,
-              claimedSeats: room.claimedSeats,
+              claimedSeats: {},
               connectedCount: room.clients.size,
             })
           );
@@ -470,7 +324,7 @@ async function startServer() {
             {
               type: 'room:presence',
               hostConnected: room.hostConnected,
-              claimedSeats: room.claimedSeats,
+              claimedSeats: {},
               connectedCount: room.clients.size,
             },
             clientId
@@ -483,13 +337,11 @@ async function startServer() {
           const room = rooms.get(activeRoomCode);
           if (!room) return;
           const sender = room.clients.get(clientId);
-          if (!sender) return;
-
-          if (sender.role !== 'teacher' && sender.role !== 'judge') {
+          if (!sender || (sender.role !== 'teacher' && sender.role !== 'judge')) {
             ws.send(
               JSON.stringify({
                 type: 'room:error',
-                message: 'Students cannot modify or advance the host tournament screen.',
+                message: 'Teacher or Chief Judge authentication required.',
               })
             );
             return;
@@ -499,36 +351,6 @@ async function startServer() {
           room.hostConnected = true;
           room.updatedAt = Date.now();
           broadcastRoom(room, { type: 'state:updated', state: room.state, hostConnected: true }, clientId);
-          return;
-        }
-
-        if (msg.type === 'student:action') {
-          if (!activeRoomCode) return;
-          const room = rooms.get(activeRoomCode);
-          if (!room) return;
-          const sender = room.clients.get(clientId);
-          if (!sender) return;
-
-          if (sender.role === 'student' && msg.studentId !== sender.studentId) {
-            ws.send(
-              JSON.stringify({
-                type: 'room:error',
-                message: 'You can only submit answers for your own assigned seat.',
-              })
-            );
-            return;
-          }
-
-          broadcastRoom(
-            room,
-            {
-              type: 'student:action_received',
-              action: msg.action,
-              studentId: msg.studentId,
-              fromClientId: clientId,
-            },
-            clientId
-          );
         }
       } catch {
         ws.send(JSON.stringify({ type: 'room:error', message: 'Invalid message payload.' }));
@@ -546,15 +368,10 @@ async function startServer() {
           (c) => c.role === 'teacher' || c.role === 'judge'
         );
       }
-      Object.entries(room.claimedSeats).forEach(([sid, cid]) => {
-        if (cid === clientId) {
-          delete room.claimedSeats[sid];
-        }
-      });
       broadcastRoom(room, {
         type: 'room:presence',
         hostConnected: room.hostConnected,
-        claimedSeats: room.claimedSeats,
+        claimedSeats: {},
         connectedCount: room.clients.size,
       });
     });
