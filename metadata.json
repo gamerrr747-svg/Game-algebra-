@@ -1,0 +1,6 @@
+{
+  "name": "Quadratic League",
+  "description": "IB MYP Grade 8 Mathematics Championship for quadratic equations, Criterion A & B assessment, live classroom projector mode, and multiplayer team play.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
