@@ -2,16 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
 
 interface AccessGateProps {
-  serverOffline: boolean;
   onAuthenticatedStaff: (role: 'teacher' | 'judge', token: string) => void;
 }
 
-export const AccessGate: React.FC<AccessGateProps> = ({
-  serverOffline,
-  onAuthenticatedStaff,
-}) => {
-  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+export const AccessGate: React.FC<AccessGateProps> = ({ onAuthenticatedStaff }) => {
+  const [needsSetup, setNeedsSetup] = useState<boolean>(false);
   const [hasJudgeCode, setHasJudgeCode] = useState<boolean>(true);
+  const [statusError, setStatusError] = useState<boolean>(false);
   const [setupTeacherCode, setSetupTeacherCode] = useState('');
   const [setupJudgeCode, setSetupJudgeCode] = useState('');
   const [staffCode, setStaffCode] = useState('');
@@ -19,20 +16,30 @@ export const AccessGate: React.FC<AccessGateProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
-  const loadStatus = useCallback(() => {
-    fetch('/api/auth/status')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((data) => {
-        setNeedsSetup(Boolean(data.needsSetup));
-        setHasJudgeCode(Boolean(data.hasJudgeCode));
-      })
-      .catch(() => {
-        setNeedsSetup(null);
-      });
+  const loadStatus = useCallback(async (attempt = 0): Promise<void> => {
+    try {
+      const r = await fetch('/api/auth/status', { cache: 'no-store' });
+      const contentType = r.headers.get('content-type') || '';
+      if (!r.ok || !contentType.includes('application/json')) {
+        throw new Error('Status check failed');
+      }
+      const data = await r.json();
+      setNeedsSetup(Boolean(data.needsSetup));
+      setHasJudgeCode(Boolean(data.hasJudgeCode));
+      setStatusError(false);
+    } catch {
+      if (attempt < 4) {
+        window.setTimeout(() => {
+          void loadStatus(attempt + 1);
+        }, 1000);
+      } else {
+        setStatusError(true);
+      }
+    }
   }, []);
 
   useEffect(() => {
-    loadStatus();
+    void loadStatus(0);
   }, [loadStatus]);
 
   const handleStaffSetup = async (e: React.FormEvent) => {
@@ -52,7 +59,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
         onAuthenticatedStaff(data.role, data.token);
       }
     } catch {
-      setAuthError('Server unavailable. Please try again in a moment.');
+      setAuthError('Could not reach the server. Please wait a second and try again.');
     } finally {
       setSubmittingStaff(false);
     }
@@ -63,11 +70,19 @@ export const AccessGate: React.FC<AccessGateProps> = ({
     setAuthError(null);
     setSubmittingStaff(true);
     try {
-      const res = await fetch('/api/auth/login', {
+      let res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: staffCode }),
       });
+      if (res.status >= 500) {
+        await new Promise((r) => setTimeout(r, 600));
+        res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: staffCode }),
+        });
+      }
       const data = await res.json();
       if (!res.ok) {
         setAuthError(data.error || 'Invalid access code.');
@@ -75,7 +90,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
         onAuthenticatedStaff(data.role, data.token);
       }
     } catch {
-      setAuthError('Server unavailable. Please try again in a moment.');
+      setAuthError('Could not reach the server. Please wait a moment and click Unlock again.');
     } finally {
       setSubmittingStaff(false);
     }
@@ -99,14 +114,25 @@ export const AccessGate: React.FC<AccessGateProps> = ({
 
         {/* Single Teacher / Chief Judge Card */}
         <div className="rounded-3xl bg-white text-[#121E36] p-7 border-2 border-[#C7B8EE] space-y-5 shadow-xl">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 text-xs font-bold text-[#46178F]">
-              <ShieldCheck className="w-4 h-4" /> TEACHER / CHIEF JUDGE MODE
+          <div className="flex items-center justify-between gap-2">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 text-xs font-bold text-[#46178F]">
+                <ShieldCheck className="w-4 h-4" /> TEACHER / CHIEF JUDGE MODE
+              </div>
+              <h2 className="font-display text-2xl font-bold">Sign In</h2>
             </div>
-            <h2 className="font-display text-2xl font-bold">Sign In</h2>
+            {statusError && (
+              <button
+                type="button"
+                onClick={() => void loadStatus(0)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#46178F] hover:underline cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Reconnect
+              </button>
+            )}
           </div>
 
-          {needsSetup === true ? (
+          {needsSetup ? (
             <form onSubmit={handleStaffSetup} className="space-y-3">
               <div className="p-3 rounded-xl bg-[#EAE4FA] text-xs font-semibold text-[#2E1163]">
                 First-run setup: register your Teacher code and Chief Judge code to lock the application.
@@ -156,7 +182,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                 Save Codes &amp; Enter Competition
               </button>
             </form>
-          ) : needsSetup === false ? (
+          ) : (
             <form onSubmit={handleStaffLogin} className="space-y-3">
               <div>
                 <label className="block text-xs font-semibold mb-1">
@@ -193,22 +219,9 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                 disabled={submittingStaff}
                 className="w-full py-3 rounded-xl bg-[#46178F] text-white font-display font-bold text-sm hover:bg-[#5B22B5] cursor-pointer"
               >
-                Unlock Teacher / Judge Mode
+                {submittingStaff ? 'Verifying...' : 'Unlock Teacher / Judge Mode'}
               </button>
             </form>
-          ) : (
-            <div className="p-4 rounded-xl bg-[#F3F1EA] text-xs text-[#4A5873] flex items-center justify-between gap-2">
-              <span>
-                {serverOffline ? 'Server unavailable. Please retry.' : 'Connecting to authentication server...'}
-              </span>
-              <button
-                type="button"
-                onClick={loadStatus}
-                className="inline-flex items-center gap-1 font-semibold text-[#46178F] cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Retry
-              </button>
-            </div>
           )}
         </div>
       </div>

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import http from 'http';
@@ -85,14 +86,13 @@ function isEnvJudgeConfigured(): boolean {
 }
 
 // ============================================================================
-// Authoritative Multiplayer Rooms
+// Authoritative Staff Rooms
 // ============================================================================
 
 interface RoomClient {
   ws: WebSocket;
   clientId: string;
-  role: 'teacher' | 'judge' | 'student';
-  studentId?: string;
+  role: 'teacher' | 'judge';
   displayName?: string;
 }
 
@@ -102,22 +102,12 @@ interface RoomSession {
   hostConnected: boolean;
   state: unknown;
   clients: Map<string, RoomClient>;
-  claimedSeats: Record<string, string>; // studentId -> clientId
+  claimedSeats: Record<string, string>;
   updatedAt: number;
 }
 
 const rooms = new Map<string, RoomSession>();
 const DEFAULT_ROOM_CODE = 'CLASS';
-const VALID_STUDENT_ID_RE = /^stu_(alpha|beta|gamma|delta)_[1-6]$/;
-
-function generateRoomCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return code;
-}
 
 function broadcastRoom(room: RoomSession, payload: unknown, excludeClientId?: string) {
   const msg = JSON.stringify(payload);

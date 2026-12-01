@@ -51,7 +51,6 @@ export default function App() {
   const [state, setState] = useState<TournamentState>(loadInitialState);
   const [accessMode, setAccessMode] = useState<'gate' | 'app'>('gate');
   const [staffToken, setStaffToken] = useState<string | null>(null);
-  const [serverOffline, setServerOffline] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tournament');
   const [projectorMode, setProjectorMode] = useState(false);
@@ -62,14 +61,6 @@ export default function App() {
   // Authenticated Staff WebSocket Sync (syncs Teacher & Chief Judge screens)
   const wsRef = useRef<WebSocket | null>(null);
   const isRemoteSyncRef = useRef(false);
-
-  useEffect(() => {
-    fetch('/api/health')
-      .then((res) => {
-        if (!res.ok) setServerOffline(true);
-      })
-      .catch(() => setServerOffline(true));
-  }, []);
 
   useEffect(() => {
     if (accessMode !== 'app') return;
@@ -313,7 +304,6 @@ export default function App() {
   if (accessMode === 'gate' || !staffToken) {
     return (
       <AccessGate
-        serverOffline={serverOffline}
         onAuthenticatedStaff={(role, token) => {
           setPerspective(role);
           setStaffToken(token);
