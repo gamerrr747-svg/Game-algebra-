@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { KeyRound, Lock, Radio, ShieldCheck, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Eye, EyeOff, KeyRound, Lock, Radio, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { TeamId, TournamentState } from '../types/tournament';
 import { getStudentDisplayName } from '../data/defaultState';
 
@@ -62,9 +62,11 @@ export const AccessGate: React.FC<AccessGateProps> = ({
   roomError,
 }) => {
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
+  const [hasJudgeCode, setHasJudgeCode] = useState<boolean>(true);
   const [setupTeacherCode, setSetupTeacherCode] = useState('');
   const [setupJudgeCode, setSetupJudgeCode] = useState('');
   const [staffCode, setStaffCode] = useState('');
+  const [showCode, setShowCode] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [submittingStaff, setSubmittingStaff] = useState(false);
 
@@ -73,28 +75,28 @@ export const AccessGate: React.FC<AccessGateProps> = ({
   const [selectedSeatIdx, setSelectedSeatIdx] = useState<number>(0);
   const [classroomInfo, setClassroomInfo] = useState<ClassroomSummary | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
+  const loadStatus = useCallback(() => {
     fetch('/api/auth/status')
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
-        if (mounted) setNeedsSetup(Boolean(data.needsSetup));
+        setNeedsSetup(Boolean(data.needsSetup));
+        setHasJudgeCode(Boolean(data.hasJudgeCode));
       })
       .catch(() => {
-        if (mounted) setNeedsSetup(null);
+        setNeedsSetup(null);
       });
 
     fetch('/api/classroom')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (mounted && data) setClassroomInfo(data);
+        if (data) setClassroomInfo(data);
       })
       .catch(() => {});
-
-    return () => {
-      mounted = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
 
   const handleStaffSetup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,20 +186,20 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               </div>
               <h2 className="font-display text-2xl font-bold">Host &amp; Answer Keys</h2>
               <p className="text-xs text-[#4A5873]">
-                Full access to edit group and student names, view all questions &amp; step-by-step solutions, control timers, and reveal next waves to students.
+                Full access to edit group and student names, view all questions &amp; step-by-step solutions, control timers, and launch questions for students.
               </p>
 
               {needsSetup === true ? (
                 <form onSubmit={handleStaffSetup} className="space-y-3 pt-2">
                   <div className="p-3 rounded-xl bg-[#EAE4FA] text-xs font-semibold text-[#2E1163]">
-                    First-run setup: register your Teacher code and Chief Judge code to lock host controls.
+                    First-run setup: register your Teacher code and Chief Judge code so both roles can sign in.
                   </div>
                   <div>
                     <label className="block text-xs font-semibold mb-1">
                       Teacher Code (min 4 characters)
                     </label>
                     <input
-                      type="password"
+                      type={showCode ? 'text' : 'password'}
                       required
                       minLength={4}
                       value={setupTeacherCode}
@@ -211,7 +213,8 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                       Chief Judge Code (min 4 characters)
                     </label>
                     <input
-                      type="password"
+                      type={showCode ? 'text' : 'password'}
+                      required={!hasJudgeCode}
                       minLength={4}
                       value={setupJudgeCode}
                       onChange={(e) => setSetupJudgeCode(e.target.value)}
@@ -219,6 +222,14 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCode((s) => !s)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4A5873] hover:text-[#121E36] cursor-pointer"
+                  >
+                    {showCode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    {showCode ? 'Hide codes' : 'Show codes while typing'}
+                  </button>
                   {authError && <p className="text-xs font-semibold text-[#E21B3C]">{authError}</p>}
                   <button
                     type="submit"
@@ -237,15 +248,28 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     <div className="relative">
                       <KeyRound className="w-4 h-4 text-[#4A5873] absolute left-3.5 top-3" />
                       <input
-                        type="password"
+                        type={showCode ? 'text' : 'password'}
                         required
                         value={staffCode}
                         onChange={(e) => setStaffCode(e.target.value)}
                         placeholder="Enter Teacher or Judge code..."
-                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
+                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowCode((s) => !s)}
+                        aria-label={showCode ? 'Hide access code' : 'Show access code'}
+                        className="absolute right-3 top-2.5 text-[#4A5873] hover:text-[#121E36] cursor-pointer"
+                      >
+                        {showCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
                     </div>
                   </div>
+                  {!hasJudgeCode && (
+                    <p className="text-[11px] font-medium text-[#C98A00]">
+                      Chief Judge code is not set yet. Log in as Teacher to set the Judge code in Controls.
+                    </p>
+                  )}
                   {authError && <p className="text-xs font-semibold text-[#E21B3C]">{authError}</p>}
                   <button
                     type="submit"
@@ -256,10 +280,19 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                   </button>
                 </form>
               ) : (
-                <div className="p-4 rounded-xl bg-[#F3F1EA] text-xs text-[#4A5873]">
-                  {serverOffline
-                    ? 'Running without live backend server. Use Offline Projector Mode below.'
-                    : 'Checking server access status...'}
+                <div className="p-4 rounded-xl bg-[#F3F1EA] text-xs text-[#4A5873] flex items-center justify-between gap-2">
+                  <span>
+                    {serverOffline
+                      ? 'Running without live backend server. Use Offline Projector Mode below.'
+                      : 'Connecting to server...'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={loadStatus}
+                    className="inline-flex items-center gap-1 font-semibold text-[#46178F] cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Retry
+                  </button>
                 </div>
               )}
             </div>

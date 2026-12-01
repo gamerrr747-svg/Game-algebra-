@@ -144,11 +144,12 @@ async function startServer() {
     res.json({
       needsSetup,
       hasEnvTeacherCode: envTeacher,
+      hasEnvJudgeCode: envJudge,
       hasJudgeCode: envJudge || Boolean(claimedJudgeHash),
     });
   });
 
-  // One-time first-run Teacher/Judge code setup (locks automatically once claimed)
+  // One-time first-run Teacher & Chief Judge code setup (locks automatically once claimed)
   app.post('/api/auth/setup', (req, res) => {
     if (isEnvTeacherConfigured() || claimedTeacherHash) {
       return res.status(409).json({ error: 'Access codes are already configured.' });
@@ -159,7 +160,7 @@ async function startServer() {
     if (teacherCode.length < 4) {
       return res.status(400).json({ error: 'Teacher code must be at least 4 characters.' });
     }
-    if (judgeCode.length > 0 && judgeCode.length < 4) {
+    if (!isEnvJudgeConfigured() && judgeCode.length < 4) {
       return res.status(400).json({ error: 'Chief Judge code must be at least 4 characters.' });
     }
     if (judgeCode && judgeCode === teacherCode) {
@@ -172,7 +173,37 @@ async function startServer() {
     }
 
     const token = issueSessionToken('teacher');
-    return res.json({ role: 'teacher', token });
+    return res.json({
+      role: 'teacher',
+      token,
+      hasJudgeCode: isEnvJudgeConfigured() || Boolean(claimedJudgeHash),
+    });
+  });
+
+  // Teacher-only authenticated route to set or update the Chief Judge code anytime
+  app.post('/api/auth/judge-code', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const auth = verifySessionToken(token);
+    if (!auth || auth.role !== 'teacher') {
+      return res.status(403).json({ error: 'Teacher authentication required.' });
+    }
+    if (isEnvJudgeConfigured()) {
+      return res.status(409).json({ error: 'Chief Judge code is managed by server environment secret.' });
+    }
+    const judgeCode = typeof req.body?.judgeCode === 'string' ? req.body.judgeCode.trim() : '';
+    if (judgeCode.length < 4) {
+      return res.status(400).json({ error: 'Chief Judge code must be at least 4 characters.' });
+    }
+    if (claimedTeacherHash && verifyPasscodeHash(judgeCode, claimedTeacherHash)) {
+      return res.status(400).json({ error: 'Chief Judge code must differ from Teacher code.' });
+    }
+    if (isEnvTeacherConfigured() && verifyPlainSecret(judgeCode, process.env.TEACHER_ACCESS_CODE!.trim())) {
+      return res.status(400).json({ error: 'Chief Judge code must differ from Teacher code.' });
+    }
+
+    claimedJudgeHash = hashPasscode(judgeCode);
+    return res.json({ ok: true, hasJudgeCode: true });
   });
 
   // Verify Teacher or Chief Judge access code on server

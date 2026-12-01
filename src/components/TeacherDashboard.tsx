@@ -30,6 +30,7 @@ import { MathTex } from './MathTex';
 
 interface TeacherDashboardProps {
   state: TournamentState;
+  staffToken: string | null;
   onUpdateState: (updater: (prev: TournamentState) => TournamentState) => void;
   onRegenerateQuestions: (difficulty: DifficultyLevel, topics: QuadraticTopic[]) => void;
   onRotateRoles: () => void;
@@ -41,6 +42,7 @@ const TEAM_IDS: TeamId[] = ['alpha', 'beta', 'gamma', 'delta'];
 
 export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   state,
+  staffToken,
   onUpdateState,
   onRegenerateQuestions,
   onRotateRoles,
@@ -53,6 +55,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [scoreRound, setScoreRound] = useState<number>(state.currentRound);
   const [scoreDelta, setScoreDelta] = useState<number>(1);
   const [scoreReason, setScoreReason] = useState('');
+  const [newJudgeCode, setNewJudgeCode] = useState('');
+  const [judgeCodeMsg, setJudgeCodeMsg] = useState<string | null>(null);
 
   const handleToggleTopic = (topic: QuadraticTopic) => {
     const exists = state.enabledTopics.includes(topic);
@@ -172,11 +176,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (!state.tournamentStarted) onSound('roundStart');
+              if (!state.tournamentStarted || state.roundPhase === 'RULES_BRIEFING') {
+                onSound('roundStart');
+              }
               onUpdateState((p) => ({
                 ...p,
                 tournamentStarted: true,
-                timerRunning: !p.timerRunning,
+                rulesAcknowledged: true,
+                roundPhase: p.roundPhase === 'RULES_BRIEFING' ? 'ACTIVE_QUESTION' : p.roundPhase,
+                activeSubStep: p.roundPhase === 'RULES_BRIEFING' ? 1 : p.activeSubStep,
+                timerRunning: p.roundPhase === 'RULES_BRIEFING' ? true : !p.timerRunning,
               }));
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#121E36] text-white text-xs font-semibold cursor-pointer"
@@ -188,7 +197,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             ) : (
               <>
                 <Play className="w-3.5 h-3.5" />{' '}
-                {state.tournamentStarted ? 'Resume Timer' : 'Start Tournament'}
+                {state.roundPhase === 'RULES_BRIEFING' || !state.tournamentStarted
+                  ? 'Start Round & Reveal Q1'
+                  : 'Resume Timer'}
               </>
             )}
           </button>
@@ -437,6 +448,50 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
               </button>
             </div>
           </div>
+          {/* Set / Update Chief Judge Access Code */}
+          {staffToken && (
+            <div className="pt-2 border-t border-[#E4E1D6] space-y-2">
+              <div className="text-xs font-semibold text-[#121E36]">Chief Judge Access Code</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newJudgeCode}
+                  onChange={(e) => setNewJudgeCode(e.target.value)}
+                  placeholder="Enter new Judge code (min 4 chars)..."
+                  className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-[#E4E1D6] text-xs font-mono-tabular"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setJudgeCodeMsg(null);
+                    try {
+                      const res = await fetch('/api/auth/judge-code', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${staffToken}`,
+                        },
+                        body: JSON.stringify({ judgeCode: newJudgeCode }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) {
+                        setJudgeCodeMsg(data.error || 'Could not update Judge code.');
+                      } else {
+                        setNewJudgeCode('');
+                        setJudgeCodeMsg('Chief Judge access code saved.');
+                      }
+                    } catch {
+                      setJudgeCodeMsg('Server unavailable.');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#46178F] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Save Judge Code
+                </button>
+              </div>
+              {judgeCodeMsg && <div className="text-[11px] font-semibold text-[#46178F]">{judgeCodeMsg}</div>}
+            </div>
+          )}
         </div>
       </section>
 

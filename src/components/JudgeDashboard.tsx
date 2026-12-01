@@ -7,11 +7,16 @@ import { MathTex } from './MathTex';
 interface JudgeDashboardProps {
   state: TournamentState;
   onUpdateState: (updater: (prev: TournamentState) => TournamentState) => void;
+  onGoToTournament?: () => void;
 }
 
 const TEAM_IDS: TeamId[] = ['alpha', 'beta', 'gamma', 'delta'];
 
-export const JudgeDashboard: React.FC<JudgeDashboardProps> = ({ state, onUpdateState }) => {
+export const JudgeDashboard: React.FC<JudgeDashboardProps> = ({
+  state,
+  onUpdateState,
+  onGoToTournament,
+}) => {
   const [disputeTeam, setDisputeTeam] = useState<TeamId>('alpha');
   const [disputeType, setDisputeType] = useState<'Challenge Request' | 'Answer Dispute' | 'Scoring Review'>('Answer Dispute');
   const [disputeDesc, setDisputeDesc] = useState('');
@@ -74,21 +79,51 @@ export const JudgeDashboard: React.FC<JudgeDashboardProps> = ({ state, onUpdateS
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onUpdateState((p) => ({ ...p, timerRunning: !p.timerRunning }))}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#121E36] text-white text-xs font-semibold cursor-pointer"
-        >
-          {state.timerRunning ? (
-            <>
-              <Pause className="w-4 h-4" /> Pause Timer
-            </>
-          ) : (
-            <>
-              <Play className="w-4 h-4" /> Resume Timer
-            </>
+        <div className="flex flex-wrap items-center gap-2">
+          {state.roundPhase === 'RULES_BRIEFING' && (
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateState((p) => ({
+                  ...p,
+                  tournamentStarted: true,
+                  rulesAcknowledged: true,
+                  roundPhase: 'ACTIVE_QUESTION',
+                  activeSubStep: 1,
+                  timerRunning: true,
+                }));
+                onGoToTournament?.();
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#26890C] text-white text-xs font-semibold cursor-pointer"
+            >
+              <Play className="w-4 h-4" /> Start Round &amp; Reveal Q1
+            </button>
           )}
-        </button>
+          {onGoToTournament && state.roundPhase !== 'RULES_BRIEFING' && (
+            <button
+              type="button"
+              onClick={onGoToTournament}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#46178F] text-white text-xs font-semibold cursor-pointer"
+            >
+              Open Live Stage
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onUpdateState((p) => ({ ...p, timerRunning: !p.timerRunning }))}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#121E36] text-white text-xs font-semibold cursor-pointer"
+          >
+            {state.timerRunning ? (
+              <>
+                <Pause className="w-4 h-4" /> Pause Timer
+              </>
+            ) : (
+              <>
+                <Play className="w-4 h-4" /> Resume Timer
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Team Scoring Controls & Participation Summary */}

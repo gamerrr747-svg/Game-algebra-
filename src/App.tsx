@@ -580,7 +580,7 @@ export default function App() {
           setPerspective(role);
           setStaffToken(token);
           setRoomError(null);
-          setActiveTab(role === 'judge' ? 'controls' : 'tournament');
+          setActiveTab('tournament');
           setAccessMode('app');
           // Auto-start live classroom sync so students can join by group + number immediately
           handleCreateRoom(token);
@@ -712,19 +712,28 @@ export default function App() {
         {effectiveTab === 'controls' && perspective !== 'student' && (
           <main className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-8">
             {perspective === 'judge' && (
-              <JudgeDashboard state={state} onUpdateState={handleUpdateState} />
+              <JudgeDashboard
+                state={state}
+                onUpdateState={handleUpdateState}
+                onGoToTournament={() => setActiveTab('tournament')}
+              />
             )}
             {perspective === 'teacher' && (
               <>
                 <TeacherDashboard
                   state={state}
+                  staffToken={staffToken}
                   onUpdateState={handleUpdateState}
                   onRegenerateQuestions={handleRegenerateQuestions}
                   onRotateRoles={handleRotateRoles}
                   onResetTournament={handleResetTournament}
                   onSound={handleSound}
                 />
-                <JudgeDashboard state={state} onUpdateState={handleUpdateState} />
+                <JudgeDashboard
+                  state={state}
+                  onUpdateState={handleUpdateState}
+                  onGoToTournament={() => setActiveTab('tournament')}
+                />
               </>
             )}
           </main>

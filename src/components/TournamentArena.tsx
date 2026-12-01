@@ -809,15 +809,15 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
 
                   <button
                     type="button"
-                    disabled={!rulesChecked}
-                    onClick={startRoundFromRules}
-                    className={`px-7 py-3.5 rounded-xl font-display text-base font-bold transition-transform cursor-pointer ${
-                      rulesChecked
-                        ? 'bg-[#26890C] text-white hover:scale-[1.02] shadow-md'
-                        : 'bg-[#E4E1D6] text-[#4A5873] cursor-not-allowed'
-                    }`}
+                    onClick={() => {
+                      setRulesChecked(true);
+                      startRoundFromRules();
+                    }}
+                    className="px-7 py-3.5 rounded-xl font-display text-base font-bold transition-transform cursor-pointer bg-[#26890C] text-white hover:scale-[1.02] shadow-md"
                   >
-                    Start Round &amp; Reveal Question 1 of 6 →
+                    {rulesChecked
+                      ? 'Start Round & Reveal Question 1 of 6 →'
+                      : 'Confirm Rules Read & Start Question 1 →'}
                   </button>
                 </>
               ) : (
