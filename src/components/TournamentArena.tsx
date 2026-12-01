@@ -2,28 +2,36 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertTriangle,
-  Award,
   BookOpen,
   CheckCircle2,
   ChevronRight,
   Clock,
   Eye,
+  HelpCircle,
   Lock,
+  MessageSquare,
   Pause,
   Play,
   RefreshCw,
   RotateCcw,
+  Send,
   Shuffle,
   Sparkles,
   Trophy,
   UserCheck,
+  Users,
 } from 'lucide-react';
 import {
+  ALL_TOPICS,
   ErrorType,
   ParticipationStatus,
+  QuadraticTopic,
   ROUNDS_META,
   Student,
+  StudentActionPayload,
   TeamId,
+  TeamMessage,
+  TeamMessageKind,
   TournamentState,
   UserPerspective,
 } from '../types/tournament';
@@ -40,6 +48,15 @@ interface TournamentArenaProps {
   perspective: UserPerspective;
   activeStudentId: string;
   projectorMode: boolean;
+  claimedSeatIds?: string[];
+  teamMessages?: Record<TeamId, TeamMessage[]>;
+  onSendTeamMessage?: (
+    teamId: TeamId,
+    kind: TeamMessageKind,
+    text: string,
+    suggestedMethod?: QuadraticTopic
+  ) => void;
+  onStudentAction?: (payload: StudentActionPayload) => void;
   onUpdateState: (updater: (prev: TournamentState) => TournamentState) => void;
   onSound: (type: 'correct' | 'incorrect' | 'roundStart' | 'victory') => void;
   onSelectRandomPresenter: (teamId?: TeamId) => void;
@@ -144,23 +161,42 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
   perspective,
   activeStudentId,
   projectorMode,
+  claimedSeatIds = [],
+  teamMessages = { alpha: [], beta: [], gamma: [], delta: [] },
+  onSendTeamMessage,
+  onStudentAction,
   onUpdateState,
   onSound,
   onSelectRandomPresenter,
   onAdvanceRound,
   onRotateRoles,
 }) => {
-  const [selectedTeamTab, setSelectedTeamTab] = useState<TeamId>('alpha');
+  const activeStudent = state.students.find((s) => s.id === activeStudentId);
+  const myTeamId: TeamId =
+    activeStudent && activeStudent.teamId !== 'judge' ? (activeStudent.teamId as TeamId) : 'alpha';
+
+  const [selectedTeamTab, setSelectedTeamTab] = useState<TeamId>(myTeamId);
   const [rulesChecked, setRulesChecked] = useState(state.rulesAcknowledged);
+  const [optimisticLocked, setOptimisticLocked] = useState<Record<string, boolean>>({});
 
   React.useEffect(() => {
     setRulesChecked(state.rulesAcknowledged);
   }, [state.currentRound, state.rulesAcknowledged]);
 
+  React.useEffect(() => {
+    if (perspective === 'student' && activeStudent && activeStudent.teamId !== 'judge') {
+      setSelectedTeamTab(activeStudent.teamId as TeamId);
+    }
+  }, [perspective, activeStudent]);
+
+  React.useEffect(() => {
+    setOptimisticLocked({});
+  }, [state.currentRound, state.activeSubStep, state.roundPhase]);
+
   const currentRoundMeta = ROUNDS_META.find((r) => r.number === state.currentRound)!;
-  const activeStudent = state.students.find((s) => s.id === activeStudentId);
   const canTeacherOrJudgeEdit = perspective === 'teacher' || perspective === 'judge';
   const wave = Math.max(1, Math.min(6, state.activeSubStep || 1));
+  const isStudent = perspective === 'student';
 
   const canEditStudentTask = (studentId: string): boolean => {
     if (canTeacherOrJudgeEdit) return true;
@@ -316,6 +352,17 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     methodInput: string,
     teacherMark?: { methodOk: boolean; rootsOk: boolean }
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [studentId]: true }));
+      onStudentAction({
+        actionType: 'round1_submit',
+        rootsInput,
+        methodInput,
+      });
+      onSound('roundStart');
+      return;
+    }
+
     let wasCorrect = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -365,6 +412,18 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     correctedNote: string,
     overrideCorrect?: boolean
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [`r2_${teamId}_${stageNum}`]: true }));
+      onStudentAction({
+        actionType: 'round2_submit',
+        teamId,
+        stage: stageNum,
+        answerInput,
+        correctedNote,
+      });
+      onSound('roundStart');
+      return;
+    }
     let isOk = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -437,6 +496,17 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     correctionInput: string,
     manualAwards?: { idOk: boolean; fixOk: boolean }
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [caseId]: true }));
+      onStudentAction({
+        actionType: 'round3_submit',
+        caseId,
+        identifiedErrorInput,
+        correctionInput,
+      });
+      onSound('roundStart');
+      return;
+    }
     let fullOk = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -489,6 +559,17 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     workInput: string,
     manualPts?: number
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [`r4_${studentId}`]: true }));
+      onStudentAction({
+        actionType: 'round4_submit',
+        teamId,
+        answerInput,
+        workInput,
+      });
+      onSound('roundStart');
+      return;
+    }
     let ok = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -548,6 +629,17 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     fields: Record<string, string>,
     manualPts?: number
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [`r5_${teamId}_${stageNum}`]: true }));
+      onStudentAction({
+        actionType: 'round5_submit',
+        teamId,
+        stage: stageNum,
+        fields,
+      });
+      onSound('roundStart');
+      return;
+    }
     let ok = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -610,6 +702,17 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
     responseInput: string,
     manualPts?: number
   ) => {
+    if (isStudent && onStudentAction) {
+      setOptimisticLocked((prev) => ({ ...prev, [`r6_${teamId}_${stageNum}`]: true }));
+      onStudentAction({
+        actionType: 'round6_submit',
+        teamId,
+        stage: stageNum,
+        responseInput,
+      });
+      onSound('roundStart');
+      return;
+    }
     let ok = false;
     onUpdateState((prev) => {
       const next = structuredClone(prev);
@@ -1182,7 +1285,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
       )}
 
       {/* ========================================================================
-          4-TEAM KAHOOT GEOMETRIC SCOREBOARD + PARTICIPATION DOTS
+          4-TEAM KAHOOT GEOMETRIC SCOREBOARD + LIVE PARTICIPATION RACE BAR
       ======================================================================== */}
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
         {TEAM_ORDER.map((tid) => {
@@ -1190,8 +1293,11 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           const brand = TEAM_BRAND[tid];
           const statuses = getTeamRoundStatuses(tid);
           const completedCount = statuses.filter((s) => s.status === 'completed').length;
+          const onlineCount = statuses.filter(({ student }) => claimedSeatIds.includes(student.id)).length;
           const roundScore = team.roundScores[state.currentRound] || 0;
           const isSelected = selectedTeamTab === tid;
+          const isMyTeam = isStudent && myTeamId === tid;
+          const racePct = Math.round((completedCount / 6) * 100);
 
           return (
             <div
@@ -1203,8 +1309,13 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
               style={{ backgroundColor: brand.bgCard, borderColor: brand.border }}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <div className="font-display text-lg font-bold" style={{ color: brand.textDark }}>
-                  {brand.shape} {team.name}
+                <div className="font-display text-lg font-bold flex items-center gap-1.5" style={{ color: brand.textDark }}>
+                  <span>{brand.shape} {team.name}</span>
+                  {isMyTeam && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white text-[#121E36]">
+                      YOU
+                    </span>
+                  )}
                 </div>
                 <div
                   className="px-2.5 py-1 rounded-lg text-white font-mono-tabular text-sm font-bold"
@@ -1213,9 +1324,23 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                   {roundScore}/{currentRoundMeta.maxPoints}
                 </div>
               </div>
-              <div className="text-xs font-medium text-[#4A5873] mb-2">
-                Participation: <strong className="text-[#121E36]">{completedCount}/6</strong>
+
+              {/* Teamwork Race Bar */}
+              <div className="space-y-1 mb-2.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#4A5873]">
+                  <span>
+                    Team Progress: <strong className="text-[#121E36]">{completedCount}/6</strong>
+                  </span>
+                  <span>{onlineCount}/6 live</span>
+                </div>
+                <div className="h-2 rounded-full bg-white/80 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{ width: `${Math.max(8, racePct)}%`, backgroundColor: brand.bgBold }}
+                  />
+                </div>
               </div>
+
               <div className="grid grid-cols-2 gap-1.5">
                 {statuses.map(({ student, status }) => (
                   <ParticipationPillIndicator
@@ -1231,6 +1356,29 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           );
         })}
       </section>
+
+      {/* ========================================================================
+          INTERACTIVE TEAM STRATEGY HUDDLE & TEAMMATE ASSIST (REAL-TIME GROUP SYNC)
+      ======================================================================== */}
+      {!projectorMode && onSendTeamMessage && (
+        <TeamHuddlePanel
+          team={state.teams[isStudent ? myTeamId : selectedTeamTab]}
+          brand={TEAM_BRAND[isStudent ? myTeamId : selectedTeamTab]}
+          messages={teamMessages[isStudent ? myTeamId : selectedTeamTab] || []}
+          wave={wave}
+          isStudent={isStudent}
+          isActiveSeatTurn={
+            isStudent && Boolean(activeStudent && activeStudent.seatIndex + 1 === wave)
+          }
+          claimedSeatIds={claimedSeatIds}
+          teamStudents={state.students
+            .filter((s) => s.teamId === (isStudent ? myTeamId : selectedTeamTab))
+            .sort((a, b) => a.seatIndex - b.seatIndex)}
+          onSend={(kind, text, suggestedMethod) =>
+            onSendTeamMessage(isStudent ? myTeamId : selectedTeamTab, kind, text, suggestedMethod)
+          }
+        />
+      )}
 
       {/* ========================================================================
           SEQUENTIAL SINGLE-QUESTION / SINGLE-STAGE CONTENT BY ROUND
@@ -1255,6 +1403,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                 projectorMode={projectorMode}
                 editable={!isReveal && canEditStudentTask(stu.id)}
                 canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
+                isStudent={isStudent}
+                isOptimisticLocked={Boolean(optimisticLocked[stu.id])}
                 isReveal={isReveal}
                 onSubmit={(roots, method, mark) => submitRound1(stu.id, roots, method, mark)}
               />
@@ -1294,6 +1444,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
             isReveal={isReveal}
             projectorMode={projectorMode}
             students={state.students}
+            isStudent={isStudent}
+            isOptimisticLocked={Boolean(optimisticLocked[`r2_${selectedTeamTab}_${wave}`])}
             canEditStudentTask={canEditStudentTask}
             canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
             onSubmitStage={(stage, ans, corr, override) =>
@@ -1322,6 +1474,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                 projectorMode={projectorMode}
                 editable={!isReveal && canEditStudentTask(stu.id)}
                 canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
+                isStudent={isStudent}
+                isOptimisticLocked={Boolean(optimisticLocked[c.id])}
                 isReveal={isReveal}
                 onSubmit={(errType, correction, manual) =>
                   submitRound3Case(c.id, errType, correction, manual)
@@ -1372,6 +1526,9 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                   projectorMode={projectorMode}
                   editable={!isReveal && canEditStudentTask(stu.id)}
                   canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
+                  isStudent={isStudent}
+                  isReveal={isReveal}
+                  isOptimisticLocked={Boolean(optimisticLocked[`r4_${stu.id}`])}
                   onSubmit={(ans, work, pts) => submitRound4Entry(tid, stu.id, ans, work, pts)}
                 />
               );
@@ -1389,6 +1546,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           isReveal={isReveal}
           projectorMode={projectorMode}
           students={state.students}
+          isStudent={isStudent}
+          optimisticLocked={optimisticLocked}
           canEditStudentTask={canEditStudentTask}
           canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
           onSubmitStage={(tid, stage, fields, pts) => submitRound5Stage(tid, stage, fields, pts)}
@@ -1404,6 +1563,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           isReveal={isReveal}
           projectorMode={projectorMode}
           students={state.students}
+          isStudent={isStudent}
+          optimisticLocked={optimisticLocked}
           canEditStudentTask={canEditStudentTask}
           canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
           onSubmitStage={(tid, stage, resp, pts) => submitRound6Stage(tid, stage, resp, pts)}
@@ -1424,7 +1585,242 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
 };
 
 // ============================================================================
-// Wave-Level Cards (Strict Single-Question Visibility)
+// Interactive Math Quick-Insert Keypad & Real-Time Team Strategy Huddle
+// ============================================================================
+
+const MATH_CHIPS = ['-', '/', ', ', '√(', '±', 'x = '];
+
+const MathKeypad: React.FC<{
+  disabled: boolean;
+  onInsert: (token: string) => void;
+}> = ({ disabled, onInsert }) => {
+  if (disabled) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[10px] font-semibold text-[#4A5873] mr-1">Math keys:</span>
+      {MATH_CHIPS.map((tok) => (
+        <button
+          key={tok}
+          type="button"
+          onClick={() => onInsert(tok)}
+          className="px-2 py-1 rounded-md border border-[#E4E1D6] bg-[#FDFBF7] hover:bg-[#EAE4FA] font-mono-tabular text-xs font-bold text-[#121E36] cursor-pointer"
+        >
+          {tok.trim()}
+        </button>
+      ))}
+    </div>
+  );
+};
+
+const QUICK_HUDDLE_CHIPS = [
+  'Check Δ = b² − 4ac!',
+  'Watch the −b sign!',
+  'Vieta: x₁+x₂ = −b/a',
+  'Plug roots back to verify!',
+  'Great work team! 🔥',
+];
+
+const METHOD_TILE_STYLE: Record<QuadraticTopic, { shape: string; color: string; short: string }> = {
+  Factoring: { shape: '▲', color: '#46178F', short: 'Factoring' },
+  'Discriminant & Formula': { shape: '◆', color: '#26890C', short: 'Formula / Δ' },
+  'Completing the Square': { shape: '●', color: '#C98A00', short: 'Complete Sq' },
+  'Vieta Theorem': { shape: '■', color: '#E21B3C', short: 'Vieta' },
+};
+
+const TeamHuddlePanel: React.FC<{
+  team: TournamentState['teams'][TeamId];
+  brand: (typeof TEAM_BRAND)[TeamId];
+  messages: TeamMessage[];
+  wave: number;
+  isStudent: boolean;
+  isActiveSeatTurn: boolean;
+  claimedSeatIds: string[];
+  teamStudents: Student[];
+  onSend: (kind: TeamMessageKind, text: string, suggestedMethod?: QuadraticTopic) => void;
+}> = ({
+  team,
+  brand,
+  messages,
+  wave,
+  isStudent,
+  isActiveSeatTurn,
+  claimedSeatIds,
+  teamStudents,
+  onSend,
+}) => {
+  const [note, setNote] = useState('');
+  const activePlayer = teamStudents[wave - 1];
+  const onlineCount = teamStudents.filter((s) => claimedSeatIds.includes(s.id)).length;
+
+  // Tally teammate method votes
+  const voteCounts: Record<QuadraticTopic, number> = {
+    Factoring: 0,
+    'Discriminant & Formula': 0,
+    'Completing the Square': 0,
+    'Vieta Theorem': 0,
+  };
+  messages.forEach((m) => {
+    if (m.kind === 'method_vote' && m.suggestedMethod && voteCounts[m.suggestedMethod] !== undefined) {
+      voteCounts[m.suggestedMethod] += 1;
+    }
+  });
+
+  const handleSubmitNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = note.trim();
+    if (!trimmed) return;
+    onSend('chat', trimmed);
+    setNote('');
+  };
+
+  return (
+    <section
+      className="rounded-2xl border-2 bg-white p-5 space-y-4 shadow-xs"
+      style={{ borderColor: brand.border }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="w-4 h-4" style={{ color: brand.bgBold }} />
+          <h2 className="font-display text-base font-bold text-[#121E36]">
+            {brand.shape} {team.name} — Live Team Strategy Huddle
+          </h2>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-lg bg-[#F3F1EA] text-[#4A5873]">
+            <Users className="w-3 h-3" /> {onlineCount}/6 teammates online
+          </span>
+        </div>
+
+        <div className="text-xs font-semibold text-[#4A5873]">
+          {isStudent
+            ? isActiveSeatTurn
+              ? 'You are in the hot seat! Ask teammates for a strategy tip if needed.'
+              : `Teammate Assist Mode: Help ${activePlayer ? getStudentDisplayName(activePlayer) : `Seat #${wave}`} with method votes & hints!`
+            : `Monitoring ${team.name} group collaboration`}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Left: Interactive Teammate Assist Controls */}
+        <div className="lg:col-span-6 space-y-3">
+          {isStudent && isActiveSeatTurn ? (
+            <button
+              type="button"
+              onClick={() =>
+                onSend(
+                  'hint_request',
+                  `Need a team strategy hint for Wave ${wave} — which method should I check?`
+                )
+              }
+              className="w-full py-2.5 px-4 rounded-xl border-2 font-display font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-transform hover:scale-[1.01]"
+              style={{
+                backgroundColor: brand.bgCard,
+                borderColor: brand.border,
+                color: brand.textDark,
+              }}
+            >
+              <HelpCircle className="w-4 h-4" /> Ask Teammates for a Strategy Hint
+            </button>
+          ) : (
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-[#4A5873]">
+                Recommend Best Method to {activePlayer ? getStudentDisplayName(activePlayer) : `Seat #${wave}`}:
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {ALL_TOPICS.map((topic) => {
+                  const cfg = METHOD_TILE_STYLE[topic];
+                  return (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() =>
+                        onSend('method_vote', `Recommends ${topic}`, topic)
+                      }
+                      className="px-2.5 py-2 rounded-xl text-white text-xs font-bold flex items-center justify-between gap-1 cursor-pointer hover:opacity-95"
+                      style={{ backgroundColor: cfg.color }}
+                    >
+                      <span className="truncate">
+                        {cfg.shape} {cfg.short}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-black/20 font-mono-tabular text-[10px]">
+                        {voteCounts[topic]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Quick 1-Tap Math Check Chips */}
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_HUDDLE_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => onSend(chip.includes('🔥') ? 'cheer' : 'chat', chip)}
+                className="px-2.5 py-1 rounded-lg border border-[#E4E1D6] bg-[#FDFBF7] hover:bg-[#EAE4FA] text-[11px] font-semibold text-[#121E36] cursor-pointer"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSubmitNote} className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={160}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Write a strategy clue or encouragement for your group..."
+              className="flex-1 px-3 py-2 rounded-xl border border-[#E4E1D6] text-xs"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl text-white text-xs font-bold cursor-pointer"
+              style={{ backgroundColor: brand.bgBold }}
+            >
+              <Send className="w-3.5 h-3.5" /> Send
+            </button>
+          </form>
+        </div>
+
+        {/* Right: Live Group Messages Feed */}
+        <div className="lg:col-span-6 rounded-xl border border-[#E4E1D6] bg-[#FDFBF7] p-3 max-h-44 overflow-y-auto space-y-2">
+          {messages.length === 0 ? (
+            <div className="text-xs text-[#4A5873] py-6 text-center">
+              No team notes yet. Vote on a method or send a clue to help your teammate!
+            </div>
+          ) : (
+            [...messages].reverse().map((m) => (
+              <div
+                key={m.id}
+                className={`px-3 py-2 rounded-lg text-xs flex items-start justify-between gap-2 ${
+                  m.kind === 'hint_request'
+                    ? 'bg-[#FEF5D4] text-[#5C4000] border border-[#F2DA82]'
+                    : m.kind === 'method_vote'
+                    ? 'bg-[#EAE4FA] text-[#2E1163]'
+                    : m.kind === 'cheer'
+                    ? 'bg-[#DFF6EB] text-[#104D33]'
+                    : 'bg-white border border-[#E4E1D6] text-[#121E36]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="font-bold">{m.senderName}: </span>
+                  <span>{m.text}</span>
+                </div>
+                <span className="text-[10px] opacity-70 shrink-0 font-mono-tabular">
+                  {m.timestamp}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+// ============================================================================
+// Wave-Level Cards (Strict Single-Question Visibility + Interactive Inputs)
 // ============================================================================
 
 const Round1WaveCard: React.FC<{
@@ -1435,6 +1831,8 @@ const Round1WaveCard: React.FC<{
   projectorMode: boolean;
   editable: boolean;
   canTeacherOrJudgeEdit: boolean;
+  isStudent: boolean;
+  isOptimisticLocked: boolean;
   isReveal: boolean;
   onSubmit: (roots: string, method: string, manual?: { methodOk: boolean; rootsOk: boolean }) => void;
 }> = ({
@@ -1445,11 +1843,14 @@ const Round1WaveCard: React.FC<{
   projectorMode,
   editable,
   canTeacherOrJudgeEdit,
+  isStudent,
+  isOptimisticLocked,
   isReveal,
   onSubmit,
 }) => {
   const [rootsInput, setRootsInput] = useState(item.rootsInput);
-  const [methodInput, setMethodInput] = useState(item.methodInput || item.topic);
+  const [methodInput, setMethodInput] = useState(item.methodInput || 'Factoring');
+  const isLockedIn = isOptimisticLocked || item.status === 'completed';
 
   return (
     <div
@@ -1460,7 +1861,9 @@ const Round1WaveCard: React.FC<{
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
           {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
-        <span className="text-xs font-semibold text-[#4A5873]">{item.topic}</span>
+        <span className="text-xs font-semibold text-[#4A5873]">
+          {isStudent && !isReveal ? `Seat #${student.seatIndex + 1}` : item.topic}
+        </span>
       </div>
 
       <div
@@ -1486,41 +1889,77 @@ const Round1WaveCard: React.FC<{
       )}
 
       {!projectorMode && (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <select
-              disabled={!editable}
-              value={methodInput}
-              onChange={(e) => setMethodInput(e.target.value)}
-              className="px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs bg-white disabled:bg-[#F3F1EA]"
-            >
-              <option value="Factoring">Factoring</option>
-              <option value="Discriminant & Formula">Discriminant &amp; Formula</option>
-              <option value="Completing the Square">Completing the Square</option>
-              <option value="Vieta Theorem">Vieta&apos;s Theorem</option>
-            </select>
+        <div className="space-y-3">
+          {/* Interactive Kahoot-Style 4-Method Chooser */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold text-[#4A5873]">
+              Step 1 — Choose Method:
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {ALL_TOPICS.map((topic) => {
+                const cfg = METHOD_TILE_STYLE[topic];
+                const selected = methodInput === topic;
+                return (
+                  <button
+                    key={topic}
+                    type="button"
+                    disabled={!editable}
+                    onClick={() => setMethodInput(topic)}
+                    className={`px-3 py-2 rounded-xl border-2 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:cursor-default ${
+                      selected
+                        ? 'text-white shadow-xs scale-[1.01]'
+                        : 'bg-[#FDFBF7] border-[#E4E1D6] text-[#121E36] opacity-85 hover:opacity-100'
+                    }`}
+                    style={
+                      selected
+                        ? { backgroundColor: cfg.color, borderColor: cfg.color }
+                        : undefined
+                    }
+                  >
+                    <span>{cfg.shape}</span>
+                    <span className="truncate">{cfg.short}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold text-[#4A5873]">
+              Step 2 — Enter Roots (e.g. 2, 3 or -1/2, 4):
+            </div>
             <input
               type="text"
               disabled={!editable}
               value={rootsInput}
               onChange={(e) => setRootsInput(e.target.value)}
-              placeholder="Roots (e.g. 2, 3)"
-              className="px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-mono-tabular disabled:bg-[#F3F1EA]"
+              placeholder="Write roots here..."
+              className="w-full px-3.5 py-2.5 rounded-xl border-2 border-[#E4E1D6] focus:border-[#46178F] focus:outline-none text-sm font-mono-tabular disabled:bg-[#F3F1EA]"
+            />
+            <MathKeypad
+              disabled={!editable}
+              onInsert={(tok) => setRootsInput((prev) => `${prev}${tok}`)}
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-xs font-semibold text-[#121E36]">
-              {item.status === 'completed' ? `Locked in (${item.pointsAwarded}/2 pts)` : 'Awaiting answer'}
+              {isLockedIn
+                ? isStudent && !isReveal
+                  ? 'Answer Locked In! Waiting for Teacher Reveal...'
+                  : `Locked in (${item.pointsAwarded}/2 pts)`
+                : editable
+                ? 'Choose method & enter roots'
+                : 'Awaiting live seat answer'}
             </span>
             {editable && (
               <button
                 type="button"
                 onClick={() => onSubmit(rootsInput, methodInput)}
-                className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
+                className="px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer shadow-xs"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                Lock In Answer
+                {isLockedIn ? 'Update Answer' : 'Lock In Answer'}
               </button>
             )}
           </div>
@@ -1569,6 +2008,8 @@ const Round2WaveView: React.FC<{
   isReveal: boolean;
   projectorMode: boolean;
   students: Student[];
+  isStudent: boolean;
+  isOptimisticLocked: boolean;
   canEditStudentTask: (id: string) => boolean;
   canTeacherOrJudgeEdit: boolean;
   onSubmitStage: (
@@ -1583,6 +2024,8 @@ const Round2WaveView: React.FC<{
   isReveal,
   projectorMode,
   students,
+  isStudent,
+  isOptimisticLocked,
   canEditStudentTask,
   canTeacherOrJudgeEdit,
   onSubmitStage,
@@ -1599,6 +2042,7 @@ const Round2WaveView: React.FC<{
   }, [activeStage]);
 
   const editable = !isReveal && canEditStudentTask(stu.id);
+  const isLockedIn = isOptimisticLocked || activeStage.status === 'completed';
 
   return (
     <div className="rounded-2xl border-2 border-[#46178F] bg-white p-6 space-y-5">
@@ -1612,7 +2056,8 @@ const Round2WaveView: React.FC<{
           </div>
         </div>
         <div className="text-xs font-semibold text-[#121E36]">
-          Assigned Student: {getStudentDisplayName(stu)} ({activeStage.pointsAwarded}/2 pts)
+          Assigned Student: {getStudentDisplayName(stu)}{' '}
+          {(!isStudent || isReveal) && `(${activeStage.pointsAwarded}/2 pts)`}
         </div>
       </div>
 
@@ -1645,6 +2090,7 @@ const Round2WaveView: React.FC<{
             placeholder={`Enter work for Stage ${wave}: ${activeStage.title}...`}
             className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm disabled:bg-[#F3F1EA]"
           />
+          <MathKeypad disabled={!editable} onInsert={(tok) => setAns((prev) => `${prev}${tok}`)} />
           <input
             type="text"
             disabled={!editable}
@@ -1654,14 +2100,20 @@ const Round2WaveView: React.FC<{
             className="w-full px-3.5 py-2 rounded-xl border border-[#E4E1D6] text-xs disabled:bg-[#F3F1EA]"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {editable && (
+            {editable ? (
               <button
                 type="button"
                 onClick={() => onSubmitStage(activeStage.stage, ans, corr)}
                 className="px-5 py-2.5 rounded-xl bg-[#46178F] text-white text-xs font-bold cursor-pointer"
               >
-                Lock In Relay Stage {wave}
+                {isLockedIn ? `Update Relay Stage ${wave}` : `Lock In Relay Stage ${wave}`}
               </button>
+            ) : (
+              <span className="text-xs font-semibold text-[#4A5873]">
+                {isLockedIn
+                  ? 'Stage Locked In! Waiting for Teacher Reveal...'
+                  : `Assigned to ${getStudentDisplayName(stu)}`}
+              </span>
             )}
             {canTeacherOrJudgeEdit && !isReveal && (
               <div className="flex items-center gap-1.5 text-xs">
@@ -1697,6 +2149,8 @@ const Round3WaveCard: React.FC<{
   projectorMode: boolean;
   editable: boolean;
   canTeacherOrJudgeEdit: boolean;
+  isStudent: boolean;
+  isOptimisticLocked: boolean;
   isReveal: boolean;
   onSubmit: (errType: string, correction: string, manual?: { idOk: boolean; fixOk: boolean }) => void;
 }> = ({
@@ -1708,11 +2162,14 @@ const Round3WaveCard: React.FC<{
   projectorMode,
   editable,
   canTeacherOrJudgeEdit,
+  isStudent,
+  isOptimisticLocked,
   isReveal,
   onSubmit,
 }) => {
   const [errType, setErrType] = useState(caseItem.identifiedErrorInput || ERROR_TYPE_OPTIONS[0]);
   const [correction, setCorrection] = useState(caseItem.correctionInput);
+  const isLockedIn = isOptimisticLocked || caseItem.status === 'completed';
 
   return (
     <div
@@ -1723,7 +2180,9 @@ const Round3WaveCard: React.FC<{
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
           {brand.shape} {teamName} · Case #{caseNumber} ({getStudentDisplayName(student)})
         </span>
-        <span className="font-mono-tabular font-bold">{caseItem.pointsAwarded}/2 pts</span>
+        <span className="font-mono-tabular font-bold">
+          {isStudent && !isReveal ? (isLockedIn ? 'Locked' : 'Live') : `${caseItem.pointsAwarded}/2 pts`}
+        </span>
       </div>
 
       <div className="p-4 rounded-xl bg-[#FDE4E1]/50 border border-[#F6B8B0] space-y-2">
@@ -1745,19 +2204,34 @@ const Round3WaveCard: React.FC<{
       )}
 
       {!projectorMode && (
-        <div className="space-y-2.5">
-          <select
-            disabled={!editable}
-            value={errType}
-            onChange={(e) => setErrType(e.target.value)}
-            className="w-full px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs bg-white disabled:bg-[#F3F1EA]"
-          >
-            {ERROR_TYPE_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+        <div className="space-y-3">
+          {/* Interactive Error Type Choice Cards */}
+          <div className="grid grid-cols-2 gap-1.5">
+            {ERROR_TYPE_OPTIONS.map((opt) => {
+              const selected = errType === opt;
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  disabled={!editable}
+                  onClick={() => setErrType(opt)}
+                  className={`px-2.5 py-2 rounded-lg border text-[11px] font-bold text-left transition-all cursor-pointer disabled:cursor-default ${
+                    selected
+                      ? 'text-white shadow-xs'
+                      : 'bg-[#FDFBF7] border-[#E4E1D6] text-[#121E36] hover:border-[#7C5CBF]'
+                  }`}
+                  style={
+                    selected
+                      ? { backgroundColor: brand.bgBold, borderColor: brand.bgBold }
+                      : undefined
+                  }
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+
           <input
             type="text"
             disabled={!editable}
@@ -1766,16 +2240,28 @@ const Round3WaveCard: React.FC<{
             placeholder="Correct roots and fix explanation..."
             className="w-full px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-mono-tabular disabled:bg-[#F3F1EA]"
           />
+          <MathKeypad
+            disabled={!editable}
+            onInsert={(tok) => setCorrection((prev) => `${prev}${tok}`)}
+          />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {editable && (
+            {editable ? (
               <button
                 type="button"
                 onClick={() => onSubmit(errType, correction)}
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                Lock In Diagnosis
+                {isLockedIn ? 'Update Diagnosis' : 'Lock In Diagnosis'}
               </button>
+            ) : (
+              <span className="text-xs font-semibold text-[#4A5873]">
+                {isLockedIn
+                  ? isStudent && !isReveal
+                    ? 'Diagnosis Locked In! Waiting for Reveal...'
+                    : 'Diagnosis locked'
+                  : 'Waiting for live seat'}
+              </span>
             )}
             {canTeacherOrJudgeEdit && !isReveal && (
               <div className="flex items-center gap-1 text-[11px]">
@@ -1820,10 +2306,26 @@ const Round4WaveCard: React.FC<{
   projectorMode: boolean;
   editable: boolean;
   canTeacherOrJudgeEdit: boolean;
+  isStudent: boolean;
+  isReveal: boolean;
+  isOptimisticLocked: boolean;
   onSubmit: (ans: string, work: string, manualPts?: number) => void;
-}> = ({ brand, teamName, entry, student, projectorMode, editable, canTeacherOrJudgeEdit, onSubmit }) => {
+}> = ({
+  brand,
+  teamName,
+  entry,
+  student,
+  projectorMode,
+  editable,
+  canTeacherOrJudgeEdit,
+  isStudent,
+  isReveal,
+  isOptimisticLocked,
+  onSubmit,
+}) => {
   const [ans, setAns] = useState(entry.answerInput);
   const [work, setWork] = useState(entry.workInput);
+  const isLockedIn = isOptimisticLocked || entry.status === 'completed';
 
   return (
     <div
@@ -1835,7 +2337,11 @@ const Round4WaveCard: React.FC<{
           {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
         <span className="font-mono-tabular text-xs font-bold">
-          {entry.pointsAwarded}/{entry.maxPoints} pts
+          {isStudent && !isReveal
+            ? isLockedIn
+              ? 'Locked'
+              : 'Live'
+            : `${entry.pointsAwarded}/${entry.maxPoints} pts`}
         </span>
       </div>
       <div className="text-xs font-bold text-[#46178F]">{entry.roleLabel}</div>
@@ -1850,6 +2356,7 @@ const Round4WaveCard: React.FC<{
             placeholder={entry.maxPoints === 3 ? 'Roots (e.g. 2, 4)' : 'Summary conclusion...'}
             className="w-full px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-mono-tabular disabled:bg-[#F3F1EA]"
           />
+          <MathKeypad disabled={!editable} onInsert={(tok) => setAns((prev) => `${prev}${tok}`)} />
           <textarea
             rows={2}
             disabled={!editable}
@@ -1859,15 +2366,23 @@ const Round4WaveCard: React.FC<{
             className="w-full px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs disabled:bg-[#F3F1EA]"
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {editable && (
+            {editable ? (
               <button
                 type="button"
                 onClick={() => onSubmit(ans, work)}
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                Lock In Entry
+                {isLockedIn ? 'Update Entry' : 'Lock In Entry'}
               </button>
+            ) : (
+              <span className="text-xs font-semibold text-[#4A5873]">
+                {isLockedIn
+                  ? isStudent && !isReveal
+                    ? 'Entry Locked In! Waiting for Reveal...'
+                    : 'Submitted'
+                  : 'Waiting for live seat'}
+              </span>
             )}
             {canTeacherOrJudgeEdit && (
               <div className="flex items-center gap-1 text-[11px]">
@@ -1897,6 +2412,8 @@ const Round5WaveView: React.FC<{
   isReveal: boolean;
   projectorMode: boolean;
   students: Student[];
+  isStudent: boolean;
+  optimisticLocked: Record<string, boolean>;
   canEditStudentTask: (id: string) => boolean;
   canTeacherOrJudgeEdit: boolean;
   onSubmitStage: (
@@ -1912,6 +2429,8 @@ const Round5WaveView: React.FC<{
   isReveal,
   projectorMode,
   students,
+  isStudent,
+  optimisticLocked,
   canEditStudentTask,
   canTeacherOrJudgeEdit,
   onSubmitStage,
@@ -1981,10 +2500,14 @@ const Round5WaveView: React.FC<{
               title={`Stage ${wave}: ${stageObj.title}`}
               student={stu}
               points={stageObj.pointsAwarded}
+              status={stageObj.status}
               initialVal={(stageObj as unknown as Record<string, string>)[fieldKey] || ''}
               projectorMode={projectorMode}
               editable={!isReveal && canEditStudentTask(stu.id)}
               canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
+              isStudent={isStudent}
+              isReveal={isReveal}
+              isOptimisticLocked={Boolean(optimisticLocked[`r5_${tid}_${stageObj.stage}`])}
               onSave={(val, pts) => onSubmitStage(tid, stageObj.stage, { [fieldKey]: val }, pts)}
             />
           );
@@ -2001,6 +2524,8 @@ const Round6WaveView: React.FC<{
   isReveal: boolean;
   projectorMode: boolean;
   students: Student[];
+  isStudent: boolean;
+  optimisticLocked: Record<string, boolean>;
   canEditStudentTask: (id: string) => boolean;
   canTeacherOrJudgeEdit: boolean;
   onSubmitStage: (
@@ -2016,6 +2541,8 @@ const Round6WaveView: React.FC<{
   isReveal,
   projectorMode,
   students,
+  isStudent,
+  optimisticLocked,
   canEditStudentTask,
   canTeacherOrJudgeEdit,
   onSubmitStage,
@@ -2061,10 +2588,14 @@ const Round6WaveView: React.FC<{
               title={`Stage ${wave}: ${stageObj.title}`}
               student={stu}
               points={stageObj.pointsAwarded}
+              status={stageObj.status}
               initialVal={stageObj.responseInput}
               projectorMode={projectorMode}
               editable={!isReveal && canEditStudentTask(stu.id)}
               canTeacherOrJudgeEdit={canTeacherOrJudgeEdit}
+              isStudent={isStudent}
+              isReveal={isReveal}
+              isOptimisticLocked={Boolean(optimisticLocked[`r6_${tid}_${stageObj.stage}`])}
               onSave={(val, pts) => onSubmitStage(tid, stageObj.stage, val, pts)}
             />
           );
@@ -2080,10 +2611,14 @@ const WaveTextStageCard: React.FC<{
   title: string;
   student: Student;
   points: number;
+  status: ParticipationStatus;
   initialVal: string;
   projectorMode: boolean;
   editable: boolean;
   canTeacherOrJudgeEdit: boolean;
+  isStudent: boolean;
+  isReveal: boolean;
+  isOptimisticLocked: boolean;
   onSave: (val: string, manualPts?: number) => void;
 }> = ({
   brand,
@@ -2091,13 +2626,18 @@ const WaveTextStageCard: React.FC<{
   title,
   student,
   points,
+  status,
   initialVal,
   projectorMode,
   editable,
   canTeacherOrJudgeEdit,
+  isStudent,
+  isReveal,
+  isOptimisticLocked,
   onSave,
 }) => {
   const [val, setVal] = useState(initialVal);
+  const isLockedIn = isOptimisticLocked || status === 'completed';
 
   React.useEffect(() => {
     setVal(initialVal);
@@ -2112,7 +2652,9 @@ const WaveTextStageCard: React.FC<{
         <span className="font-display font-bold text-base" style={{ color: brand.textDark }}>
           {brand.shape} {teamName} · {getStudentDisplayName(student)}
         </span>
-        <span className="font-mono-tabular text-xs font-bold">{points}/4 pts</span>
+        <span className="font-mono-tabular text-xs font-bold">
+          {isStudent && !isReveal ? (isLockedIn ? 'Locked' : 'Live') : `${points}/4 pts`}
+        </span>
       </div>
       <div className="text-xs font-semibold text-[#46178F]">{title}</div>
 
@@ -2126,16 +2668,25 @@ const WaveTextStageCard: React.FC<{
             placeholder="Write mathematical reasoning, prediction, general rule, or algebraic proof..."
             className="w-full px-3 py-2 rounded-lg border border-[#E4E1D6] text-xs font-mono-tabular disabled:bg-[#F3F1EA]"
           />
+          <MathKeypad disabled={!editable} onInsert={(tok) => setVal((prev) => `${prev}${tok}`)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {editable && (
+            {editable ? (
               <button
                 type="button"
                 onClick={() => onSave(val)}
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                Lock In Stage
+                {isLockedIn ? 'Update Stage' : 'Lock In Stage'}
               </button>
+            ) : (
+              <span className="text-xs font-semibold text-[#4A5873]">
+                {isLockedIn
+                  ? isStudent && !isReveal
+                    ? 'Stage Locked In! Waiting for Reveal...'
+                    : 'Submitted'
+                  : 'Waiting for live seat'}
+              </span>
             )}
             {canTeacherOrJudgeEdit && (
               <div className="flex items-center gap-1 text-[11px]">

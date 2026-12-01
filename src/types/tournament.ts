@@ -437,3 +437,39 @@ export const ROUNDS_META: RoundMeta[] = [
     scoringRule: '6 synthesis stages × 4 pts each = 24 pts max per team.',
   },
 ];
+
+export type TeamMessageKind = 'chat' | 'hint_request' | 'method_vote' | 'cheer';
+
+export interface TeamMessage {
+  id: string;
+  teamId: TeamId;
+  studentId: string;
+  senderName: string;
+  kind: TeamMessageKind;
+  text: string;
+  suggestedMethod?: QuadraticTopic;
+  timestamp: string;
+}
+
+export interface StudentActionPayload {
+  actionType:
+    | 'round1_submit'
+    | 'round2_submit'
+    | 'round3_submit'
+    | 'round4_submit'
+    | 'round5_submit'
+    | 'round6_submit';
+  teamId?: TeamId;
+  stage?: 1 | 2 | 3 | 4 | 5 | 6;
+  caseId?: string;
+  rootsInput?: string;
+  methodInput?: string;
+  answerInput?: string;
+  correctedNote?: string;
+  identifiedErrorInput?: string;
+  correctionInput?: string;
+  workInput?: string;
+  fields?: Record<string, string>;
+  responseInput?: string;
+}
+

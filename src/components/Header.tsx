@@ -26,7 +26,6 @@ export const Header: React.FC<HeaderProps> = ({
     ? [
         { id: 'tournament', label: 'Live Match' },
         { id: 'leaderboard', label: 'Leaderboard' },
-        { id: 'assessment', label: 'Exit Ticket' },
       ]
     : [
         { id: 'tournament', label: 'Tournament' },
