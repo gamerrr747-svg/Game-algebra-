@@ -449,7 +449,13 @@ export function createInitialTournamentState(mode: TournamentMode = '80min'): To
     roundDurations[r.number] = r.durationMinutes * 60;
   });
 
-  const roundsPayload = buildRoundsPayload(students, 'Standard', ALL_TOPICS, 0, 0);
+  const roundsPayload = buildRoundsPayload(
+    students,
+    'Standard',
+    ALL_TOPICS,
+    Math.floor(Math.random() * 4),
+    Math.floor(Math.random() * 3)
+  );
 
   return {
     id: `ql_${Date.now()}`,

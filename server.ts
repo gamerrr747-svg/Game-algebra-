@@ -166,7 +166,7 @@ function buildLockedProblemStub(id: string) {
     a: 1,
     b: 0,
     c: 0,
-    latexEquation: '\\text{Locked}',
+    latexEquation: '\\text{Waiting for Teacher}',
     roots: [],
     numericRoots: [],
     discriminant: 0,
@@ -245,7 +245,7 @@ function sanitizeStateForStudent(rawState: any): any {
       const hideAns = hideEq || !showAllCurrentAnswers;
       return {
         ...item,
-        topic: hideAns ? 'Locked' : item.topic,
+        topic: hideAns ? 'Pending' : item.topic,
         methodInput: hideAns && item.status !== 'completed' ? '' : item.methodInput,
         problem: scrubProblem(item.problem, hideEq, hideAns),
         methodCorrect: hideAns ? false : item.methodCorrect,
@@ -262,7 +262,7 @@ function sanitizeStateForStudent(rawState: any): any {
       if (!relay) continue;
       const hideEq = curRound !== 2 || isBriefing;
       const hideAns = hideEq || !showAllCurrentAnswers;
-      relay.scrambledLatex = hideEq ? '\\text{Locked until Round 2 starts}' : relay.scrambledLatex;
+      relay.scrambledLatex = hideEq ? '\\text{Waiting for Round 2}' : relay.scrambledLatex;
       relay.problem = scrubProblem(relay.problem, hideEq, hideAns);
       if (Array.isArray(relay.stages)) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -298,7 +298,7 @@ function sanitizeStateForStudent(rawState: any): any {
       return {
         ...c,
         errorType: hideAns ? 'Hidden' : c.errorType,
-        flawedStepsLatex: hideEq ? ['\\text{Locked}'] : c.flawedStepsLatex,
+        flawedStepsLatex: hideEq ? ['\\text{Waiting for Teacher}'] : c.flawedStepsLatex,
         flawedConclusion: hideEq ? '' : c.flawedConclusion,
         actualErrorDescription: hideAns ? '' : c.actualErrorDescription,
         problem: scrubProblem(c.problem, hideEq, hideAns),
@@ -339,8 +339,8 @@ function sanitizeStateForStudent(rawState: any): any {
     if (copy.round5.prompt) {
       copy.round5.prompt = {
         ...copy.round5.prompt,
-        title: hideEq ? 'Locked Investigation' : copy.round5.prompt.title,
-        examplesLatex: hideEq ? ['\\text{Locked}'] : copy.round5.prompt.examplesLatex,
+        title: hideEq ? 'Round 5 Investigation' : copy.round5.prompt.title,
+        examplesLatex: hideEq ? ['\\text{Waiting for Teacher}'] : copy.round5.prompt.examplesLatex,
         tableRows: hideEq ? [] : copy.round5.prompt.tableRows,
         predictionPrompt: hideEq ? '' : copy.round5.prompt.predictionPrompt,
         expectedPredictionAnswer: hideAns ? '' : copy.round5.prompt.expectedPredictionAnswer,
@@ -378,8 +378,8 @@ function sanitizeStateForStudent(rawState: any): any {
     if (copy.round6.prompt) {
       copy.round6.prompt = {
         ...copy.round6.prompt,
-        title: hideEq ? 'Locked Final Boss' : copy.round6.prompt.title,
-        familyLatex: hideEq ? '\\text{Locked}' : copy.round6.prompt.familyLatex,
+        title: hideEq ? 'Round 6 Final Boss' : copy.round6.prompt.title,
+        familyLatex: hideEq ? '\\text{Waiting for Teacher}' : copy.round6.prompt.familyLatex,
         casesLatex: hideEq ? [] : copy.round6.prompt.casesLatex,
         casesRoots: hideAns ? [] : copy.round6.prompt.casesRoots,
         unfamiliarExpectedRoots: hideAns ? [] : copy.round6.prompt.unfamiliarExpectedRoots,
@@ -814,9 +814,16 @@ async function startServer() {
             return;
           }
 
+          const prevId = room.state?.id;
+          const nextId = msg.state?.id;
+          const isNewMatch = Boolean(prevId && nextId && prevId !== nextId);
           room.state = msg.state;
-          // Preserve any connected student self-entered names if blank in incoming payload
-          if (room.state && Array.isArray(room.state.students)) {
+
+          if (isNewMatch) {
+            room.studentNames = {};
+            room.teamMessages = { alpha: [], beta: [], gamma: [], delta: [] };
+          } else if (room.state && Array.isArray(room.state.students)) {
+            // Preserve any connected student self-entered names if blank in incoming payload
             for (const stu of room.state.students) {
               if (stu?.id) {
                 const incoming = typeof stu.name === 'string' ? stu.name.trim() : '';

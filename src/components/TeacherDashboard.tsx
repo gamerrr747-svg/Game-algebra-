@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   FileCode2,
+  FileSpreadsheet,
   Link2,
   Play,
   Pause,
@@ -28,7 +29,11 @@ import {
 } from '../types/tournament';
 import { generateQuadraticProblem } from '../math/quadraticEngine';
 import { getStudentDisplayName } from '../data/defaultState';
-import { exportStandaloneReportHTML, exportTournamentCSV } from '../utils/export';
+import {
+  exportStandaloneReportHTML,
+  exportTournamentCSV,
+  exportTournamentXLSX,
+} from '../utils/export';
 import { MathTex } from './MathTex';
 
 interface TeacherDashboardProps {
@@ -271,6 +276,14 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 
           <button
             type="button"
+            onClick={() => void exportTournamentXLSX(state)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#26890C] text-white text-xs font-semibold hover:bg-[#2FA877] cursor-pointer"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Save .xlsx
+          </button>
+
+          <button
+            type="button"
             onClick={() => exportTournamentCSV(state)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#DFF6EB] border border-[#A7E3C6] text-[#125439] text-xs font-semibold cursor-pointer"
           >
@@ -290,7 +303,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             onClick={() => setConfirmResetOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FDE4E1] border border-[#F6B8B0] text-[#751D12] text-xs font-semibold cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" /> Reset Tournament
+            <Trash2 className="w-3.5 h-3.5" /> Refresh for 2nd Class
           </button>
         </div>
       </section>
@@ -300,10 +313,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl border border-[#E4E1D6] max-w-md w-full p-6 space-y-4">
             <h3 className="font-display text-xl font-bold text-[#121E36]">
-              Confirm Tournament Reset
+              Start Fresh for Second Class?
             </h3>
             <p className="text-sm text-[#4A5873]">
-              This will clear all round scores, participation logs, MYP evidence, and generate fresh equations. Export CSV first if you want to keep a copy.
+              This clears all round scores and student names and generates a brand-new set of randomized tasks. Click <strong>Save .xlsx</strong> first if you want to keep this class&apos;s results.
             </p>
             <div className="flex justify-end gap-2">
               <button

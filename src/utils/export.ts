@@ -1,3 +1,4 @@
+import writeXlsxFile, { type Sheet, type SheetData } from 'write-excel-file/browser';
 import { getStudentDisplayName } from '../data/defaultState';
 import { ROUNDS_META, TeamId, TournamentState } from '../types/tournament';
 
@@ -8,6 +9,152 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+export async function exportTournamentXLSX(state: TournamentState): Promise<void> {
+  const teamIds: TeamId[] = ['alpha', 'beta', 'gamma', 'delta'];
+
+  const teamData: SheetData = [
+    [
+      { value: 'Team', fontWeight: 'bold' },
+      { value: 'R1 (12)', fontWeight: 'bold' },
+      { value: 'R2 (12)', fontWeight: 'bold' },
+      { value: 'R3 (12)', fontWeight: 'bold' },
+      { value: 'R4 (16)', fontWeight: 'bold' },
+      { value: 'R5 (24)', fontWeight: 'bold' },
+      { value: 'R6 (24)', fontWeight: 'bold' },
+      { value: 'Total (100)', fontWeight: 'bold' },
+      { value: 'Accuracy %', fontWeight: 'bold' },
+    ],
+  ];
+
+  teamIds.forEach((tid) => {
+    const t = state.teams[tid];
+    const total = ROUNDS_META.reduce((acc, r) => acc + (t.roundScores[r.number] || 0), 0);
+    const accPct =
+      t.totalTasksAttempted > 0
+        ? Math.round((t.totalTasksCorrect / t.totalTasksAttempted) * 100)
+        : 0;
+    teamData.push([
+      { type: String, value: t.name },
+      { type: Number, value: t.roundScores[1] || 0 },
+      { type: Number, value: t.roundScores[2] || 0 },
+      { type: Number, value: t.roundScores[3] || 0 },
+      { type: Number, value: t.roundScores[4] || 0 },
+      { type: Number, value: t.roundScores[5] || 0 },
+      { type: Number, value: t.roundScores[6] || 0 },
+      { type: Number, value: total, fontWeight: 'bold' },
+      { type: String, value: `${accPct}%` },
+    ]);
+  });
+
+  const studentData: SheetData = [
+    [
+      { value: 'Group', fontWeight: 'bold' },
+      { value: 'Seat', fontWeight: 'bold' },
+      { value: 'Student Name', fontWeight: 'bold' },
+      { value: 'Role', fontWeight: 'bold' },
+      { value: 'Individual Points', fontWeight: 'bold' },
+      { value: 'Attempted', fontWeight: 'bold' },
+      { value: 'Correct', fontWeight: 'bold' },
+      { value: 'Exit Ticket (Crit A / 4)', fontWeight: 'bold' },
+      { value: 'MYP Criterion A (0-8)', fontWeight: 'bold' },
+      { value: 'MYP Criterion B (0-8)', fontWeight: 'bold' },
+      { value: 'Teacher Comment', fontWeight: 'bold' },
+    ],
+  ];
+
+  state.students.forEach((stu) => {
+    const teamLabel = stu.teamId === 'judge' ? 'Chief Judge' : state.teams[stu.teamId].name;
+    studentData.push([
+      { type: String, value: teamLabel },
+      { type: String, value: stu.teamId === 'judge' ? 'Judge' : `#${stu.seatIndex + 1}` },
+      { type: String, value: getStudentDisplayName(stu) },
+      { type: String, value: stu.role },
+      { type: Number, value: stu.individualPoints },
+      { type: Number, value: stu.questionsAttempted },
+      { type: Number, value: stu.questionsCorrect },
+      { type: Number, value: stu.exitTicketScoreA },
+      { type: String, value: stu.criterionALevel !== null ? String(stu.criterionALevel) : 'Pending' },
+      { type: String, value: stu.criterionBLevel !== null ? String(stu.criterionBLevel) : 'Pending' },
+      { type: String, value: stu.teacherComment || '' },
+    ]);
+  });
+
+  const round1Data: SheetData = [
+    [
+      { value: 'Group', fontWeight: 'bold' },
+      { value: 'Student', fontWeight: 'bold' },
+      { value: 'Topic', fontWeight: 'bold' },
+      { value: 'Equation', fontWeight: 'bold' },
+      { value: 'Correct Roots', fontWeight: 'bold' },
+      { value: 'Student Answer', fontWeight: 'bold' },
+      { value: 'Points', fontWeight: 'bold' },
+    ],
+  ];
+
+  state.round1.forEach((item) => {
+    const stu = state.students.find((s) => s.id === item.studentId);
+    round1Data.push([
+      { type: String, value: state.teams[item.teamId].name },
+      { type: String, value: stu ? getStudentDisplayName(stu) : item.studentId },
+      { type: String, value: item.topic },
+      { type: String, value: item.problem.latexEquation },
+      { type: String, value: item.problem.roots.join(', ') },
+      { type: String, value: item.rootsInput || '' },
+      { type: Number, value: item.pointsAwarded },
+    ]);
+  });
+
+  const sheets: Sheet<Blob>[] = [
+    {
+      sheet: 'Team Standings',
+      data: teamData,
+      columns: [
+        { width: 22 },
+        { width: 10 },
+        { width: 10 },
+        { width: 10 },
+        { width: 10 },
+        { width: 10 },
+        { width: 10 },
+        { width: 12 },
+        { width: 12 },
+      ],
+    },
+    {
+      sheet: 'Students & MYP',
+      data: studentData,
+      columns: [
+        { width: 20 },
+        { width: 8 },
+        { width: 20 },
+        { width: 16 },
+        { width: 16 },
+        { width: 12 },
+        { width: 10 },
+        { width: 20 },
+        { width: 20 },
+        { width: 20 },
+        { width: 28 },
+      ],
+    },
+    {
+      sheet: 'Round 1 Tasks',
+      data: round1Data,
+      columns: [
+        { width: 20 },
+        { width: 18 },
+        { width: 24 },
+        { width: 24 },
+        { width: 16 },
+        { width: 18 },
+        { width: 10 },
+      ],
+    },
+  ];
+
+  await writeXlsxFile(sheets).toFile(`quadratic-league-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 export function exportTournamentCSV(state: TournamentState): void {

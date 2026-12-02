@@ -809,7 +809,11 @@ export default function App() {
     });
   };
 
-  const handleRegenerateQuestions = (difficulty: DifficultyLevel, topics: QuadraticTopic[]) => {
+  const handleRegenerateQuestions = (
+    difficulty: DifficultyLevel,
+    topics: QuadraticTopic[],
+    keepActive = false
+  ) => {
     handleUpdateState((prev) => {
       const next = structuredClone(prev);
       next.difficulty = difficulty;
@@ -827,11 +831,29 @@ export default function App() {
       next.round4 = payload.round4;
       next.round5 = payload.round5;
       next.round6 = payload.round6;
-      next.roundPhase = 'RULES_BRIEFING';
-      next.activeSubStep = 1;
-      next.rulesAcknowledged = false;
+      (['alpha', 'beta', 'gamma', 'delta'] as TeamId[]).forEach((tid) => {
+        next.teams[tid].roundScores = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+        next.teams[tid].completionTimestamps = {};
+      });
+      if (keepActive) {
+        next.tournamentStarted = true;
+        next.rulesAcknowledged = true;
+        next.roundPhase = 'ACTIVE_QUESTION';
+        next.activeSubStep = 1;
+        next.timerSecondsRemaining =
+          next.roundDurations[next.currentRound] ||
+          ROUNDS_META.find((r) => r.number === next.currentRound)!.durationMinutes * 60;
+        next.timerRunning = true;
+      } else {
+        next.roundPhase = 'RULES_BRIEFING';
+        next.activeSubStep = 1;
+        next.rulesAcknowledged = false;
+      }
       return next;
     });
+    if (keepActive) {
+      soundFX.playRoundStart();
+    }
   };
 
   const handleResetTournament = () => {
@@ -841,6 +863,7 @@ export default function App() {
       wsRef.current.send(JSON.stringify({ type: 'state:sync', state: fresh }));
     }
     setActiveTab('tournament');
+    soundFX.playRoundStart();
   };
 
   if (accessMode === 'gate' || (perspective !== 'student' && !staffToken)) {
@@ -936,6 +959,10 @@ export default function App() {
                 onSelectRandomPresenter={handleSelectRandomPresenter}
                 onAdvanceRound={handleAdvanceRound}
                 onRotateRoles={handleRotateRoles}
+                onRefreshQuestions={() =>
+                  handleRegenerateQuestions(state.difficulty, state.enabledTopics, true)
+                }
+                onResetTournament={handleResetTournament}
               />
             )}
 

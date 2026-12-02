@@ -5,12 +5,14 @@ import {
   BookOpen,
   ChevronRight,
   Eye,
+  FileSpreadsheet,
   HelpCircle,
-  Lock,
   MessageSquare,
   Pause,
   Play,
+  RefreshCw,
   Send,
+  Shuffle,
   SlidersHorizontal,
   Trophy,
 } from 'lucide-react';
@@ -34,6 +36,7 @@ import {
   evaluateSafeNumericExpression,
 } from '../math/quadraticEngine';
 import { getStudentDisplayName } from '../data/defaultState';
+import { exportTournamentXLSX } from '../utils/export';
 import { MathTex } from './MathTex';
 
 interface TournamentArenaProps {
@@ -55,6 +58,8 @@ interface TournamentArenaProps {
   onSelectRandomPresenter: (teamId?: TeamId) => void;
   onAdvanceRound: () => void;
   onRotateRoles: () => void;
+  onRefreshQuestions?: () => void;
+  onResetTournament?: () => void;
 }
 
 const TEAM_ORDER: TeamId[] = ['alpha', 'beta', 'gamma', 'delta'];
@@ -103,6 +108,8 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
   onUpdateState,
   onSound,
   onAdvanceRound,
+  onRefreshQuestions,
+  onResetTournament,
 }) => {
   const activeStudent = state.students.find((s) => s.id === activeStudentId);
   const myTeamId: TeamId =
@@ -110,6 +117,7 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
 
   const [selectedTeamTab, setSelectedTeamTab] = useState<TeamId>(myTeamId);
   const [showHostDrawer, setShowHostDrawer] = useState(false);
+  const [confirmNewClass, setConfirmNewClass] = useState(false);
   const [optimisticLocked, setOptimisticLocked] = useState<Record<string, boolean>>({});
 
   React.useEffect(() => {
@@ -772,25 +780,49 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
             <span>QUESTION {wave}/6</span>
           </div>
           <div className="flex items-center gap-1.5">
-            {[1, 2, 3, 4, 5, 6].map((step) => (
-              <span
-                key={step}
-                className={`px-2.5 py-0.5 rounded text-xs font-bold inline-flex items-center gap-1 ${
-                  step === wave
-                    ? 'bg-[#FEF5D4] text-[#5C4000]'
-                    : step < wave
-                    ? 'bg-[#26890C] text-white'
-                    : 'bg-white/10 text-white/50'
-                }`}
-              >
-                {step > wave && <Lock className="w-2.5 h-2.5" />}
-                Q{step}
-              </span>
-            ))}
+            {[1, 2, 3, 4, 5, 6].map((step) =>
+              canTeacherOrJudgeEdit ? (
+                <button
+                  key={step}
+                  type="button"
+                  onClick={() =>
+                    onUpdateState((p) => ({
+                      ...p,
+                      tournamentStarted: true,
+                      rulesAcknowledged: true,
+                      roundPhase: 'ACTIVE_QUESTION',
+                      activeSubStep: step,
+                    }))
+                  }
+                  className={`px-2.5 py-0.5 rounded text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    step === wave
+                      ? 'bg-[#FEF5D4] text-[#5C4000]'
+                      : step < wave
+                      ? 'bg-[#26890C] text-white'
+                      : 'bg-white/20 text-white hover:bg-white/30'
+                  }`}
+                >
+                  Q{step}
+                </button>
+              ) : (
+                <span
+                  key={step}
+                  className={`px-2.5 py-0.5 rounded text-xs font-bold inline-flex items-center gap-1 ${
+                    step === wave
+                      ? 'bg-[#FEF5D4] text-[#5C4000]'
+                      : step < wave
+                      ? 'bg-[#26890C] text-white'
+                      : 'bg-white/15 text-white/75'
+                  }`}
+                >
+                  Q{step}
+                </span>
+              )
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div
             className={`px-3.5 py-1.5 rounded-xl bg-white/10 font-mono-tabular text-2xl font-bold ${
               state.timerSecondsRemaining <= 60 ? 'text-[#FF8A9B]' : 'text-white'
@@ -829,6 +861,39 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
                 </button>
               )}
 
+              {!projectorMode && onRefreshQuestions && (
+                <button
+                  type="button"
+                  onClick={onRefreshQuestions}
+                  title="Randomize & refresh new tasks"
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" /> New Tasks
+                </button>
+              )}
+
+              {!projectorMode && (
+                <button
+                  type="button"
+                  onClick={() => void exportTournamentXLSX(state)}
+                  title="Download Excel .xlsx results"
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#26890C] hover:bg-[#2FA877] text-white text-xs font-bold cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Save .xlsx
+                </button>
+              )}
+
+              {!projectorMode && onResetTournament && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmNewClass(true)}
+                  title="Reset scores and generate new tasks for second class"
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#E21B3C] hover:bg-[#C81634] text-white text-xs font-bold cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Refresh Class
+                </button>
+              )}
+
               {!projectorMode && (
                 <button
                   type="button"
@@ -844,6 +909,43 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           )}
         </div>
       </section>
+
+      {confirmNewClass && onResetTournament && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white text-[#121E36] rounded-2xl border border-[#E4E1D6] max-w-md w-full p-6 space-y-4 shadow-xl">
+            <h3 className="font-display text-xl font-bold">Start Fresh for Second Class?</h3>
+            <p className="text-sm text-[#4A5873]">
+              This resets all scores and student names and creates brand-new randomized tasks. Save <strong>.xlsx</strong> first if you need this class&apos;s report.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => void exportTournamentXLSX(state)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#DFF6EB] text-[#104D33] text-xs font-bold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Save .xlsx First
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmNewClass(false)}
+                className="px-4 py-2 rounded-lg border border-[#E4E1D6] text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetTournament();
+                  setConfirmNewClass(false);
+                }}
+                className="px-4 py-2 rounded-lg bg-[#E21B3C] text-white text-xs font-bold cursor-pointer"
+              >
+                Yes, Refresh Class
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Optional Host Quick Drawer (Hidden by default to keep UI minimal) */}
       {canTeacherOrJudgeEdit && showHostDrawer && !projectorMode && (
@@ -936,12 +1038,12 @@ export const TournamentArena: React.FC<TournamentArenaProps> = ({
           }`}
         >
           {isReveal
-            ? `Answer Reveal for Question ${wave} — waiting for Teacher to advance.`
+            ? `Answer Reveal for Question ${wave} — waiting for Teacher to switch question.`
             : isStudentTurn
-            ? `Your Turn (Seat #${wave})! Choose or write your answer below.`
-            : `Live Seat #${wave} is answering — help your group in Team Huddle below! Your turn is Seat #${
+            ? `Your Turn (Question #${wave})! Enter your answer below and wait for Teacher.`
+            : `Question #${wave} is active — waiting for Teacher (your turn is Question #${
                 activeStudent.seatIndex + 1
-              }.`}
+              }).`}
         </div>
       )}
 
@@ -1374,8 +1476,8 @@ const Round1WaveCard: React.FC<{
             <span className="text-xs font-semibold text-[#4A5873]">
               {isLockedIn
                 ? isStudent && !isReveal
-                  ? 'Answer Locked In!'
-                  : `Locked (${item.pointsAwarded}/2 pts)`
+                  ? 'Submitted! Waiting for Teacher...'
+                  : `Submitted (${item.pointsAwarded}/2 pts)`
                 : 'Awaiting answer'}
             </span>
             {editable && (
@@ -1385,7 +1487,7 @@ const Round1WaveCard: React.FC<{
                 className="px-4 py-2 rounded-xl text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                {isLockedIn ? 'Update' : 'Lock In'}
+                {isLockedIn ? 'Update Answer' : 'Submit Answer'}
               </button>
             )}
           </div>
@@ -1506,11 +1608,11 @@ const Round2WaveView: React.FC<{
                 onClick={() => onSubmitStage(activeStage.stage, ans, corr)}
                 className="px-4 py-2 rounded-xl bg-[#46178F] text-white text-xs font-bold cursor-pointer"
               >
-                {isLockedIn ? 'Update Stage' : 'Lock In Stage'}
+                {isLockedIn ? 'Update Answer' : 'Submit Answer'}
               </button>
             ) : (
               <span className="text-xs font-semibold text-[#4A5873]">
-                {isLockedIn ? 'Stage Locked In!' : `Assigned to ${getStudentDisplayName(stu)}`}
+                {isLockedIn ? 'Submitted! Waiting for Teacher...' : `Assigned to ${getStudentDisplayName(stu)}`}
               </span>
             )}
             {canTeacherOrJudgeEdit && !isReveal && (
@@ -1630,11 +1732,11 @@ const Round3WaveCard: React.FC<{
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                {isLockedIn ? 'Update' : 'Lock In'}
+                {isLockedIn ? 'Update Answer' : 'Submit Answer'}
               </button>
             ) : (
               <span className="text-xs font-semibold text-[#4A5873]">
-                {isLockedIn ? 'Diagnosis Locked In!' : 'Awaiting diagnosis'}
+                {isLockedIn ? 'Submitted! Waiting for Teacher...' : 'Awaiting diagnosis'}
               </span>
             )}
             {canTeacherOrJudgeEdit && !isReveal && (
@@ -1728,11 +1830,11 @@ const Round4WaveCard: React.FC<{
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                {isLockedIn ? 'Update' : 'Lock In'}
+                {isLockedIn ? 'Update Answer' : 'Submit Answer'}
               </button>
             ) : (
               <span className="text-xs font-semibold text-[#4A5873]">
-                {isLockedIn ? 'Locked In!' : 'Awaiting entry'}
+                {isLockedIn ? 'Submitted! Waiting for Teacher...' : 'Awaiting entry'}
               </span>
             )}
             {canTeacherOrJudgeEdit && (
@@ -1971,11 +2073,11 @@ const WaveTextStageCard: React.FC<{
                 className="px-4 py-2 rounded-lg text-white text-xs font-bold cursor-pointer"
                 style={{ backgroundColor: brand.bgBold }}
               >
-                {isLockedIn ? 'Update' : 'Lock In'}
+                {isLockedIn ? 'Update Answer' : 'Submit Answer'}
               </button>
             ) : (
               <span className="text-xs font-semibold text-[#4A5873]">
-                {isLockedIn ? 'Locked In!' : 'Awaiting stage'}
+                {isLockedIn ? 'Submitted! Waiting for Teacher...' : 'Awaiting stage'}
               </span>
             )}
             {canTeacherOrJudgeEdit && (

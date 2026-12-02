@@ -126,7 +126,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#E4E1D6] bg-white text-[#4A5873] hover:text-[#121E36] cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>{isStudent ? 'Leave' : 'Lock'}</span>
+            <span>{isStudent ? 'Leave' : 'Sign Out'}</span>
           </button>
         </div>
       </div>
