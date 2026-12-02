@@ -581,6 +581,13 @@ async function startServer() {
       return res.status(400).json({ error: 'Please enter an access code.' });
     }
 
+    if (!isEnvTeacherConfigured() && !claimedTeacherHash) {
+      return res.status(409).json({
+        error: 'No codes are set yet. Create your Teacher & Judge codes first.',
+        needsSetup: true,
+      });
+    }
+
     if (isEnvTeacherConfigured()) {
       if (verifyPlainSecret(code, process.env.TEACHER_ACCESS_CODE!.trim())) {
         return res.json({ role: 'teacher', token: issueSessionToken('teacher') });

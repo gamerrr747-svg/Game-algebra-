@@ -50,7 +50,9 @@ export const AccessGate: React.FC<AccessGateProps> = ({
     studentNames: {},
   });
 
+  const [checkingStatus, setCheckingStatus] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
+  const [hasEnvTeacherCode, setHasEnvTeacherCode] = useState(false);
   const [hasJudgeCode, setHasJudgeCode] = useState(true);
   const [statusError, setStatusError] = useState(false);
   const [setupTeacherCode, setSetupTeacherCode] = useState('');
@@ -69,8 +71,10 @@ export const AccessGate: React.FC<AccessGateProps> = ({
       if (!statusRes.ok) throw new Error('Status check failed');
       const statusData = await statusRes.json();
       setNeedsSetup(Boolean(statusData.needsSetup));
+      setHasEnvTeacherCode(Boolean(statusData.hasEnvTeacherCode));
       setHasJudgeCode(Boolean(statusData.hasJudgeCode));
       setStatusError(false);
+      setCheckingStatus(false);
 
       if (classroomRes.ok) {
         setLobby((await classroomRes.json()) as ClassroomLobbySnapshot);
@@ -80,6 +84,7 @@ export const AccessGate: React.FC<AccessGateProps> = ({
         window.setTimeout(() => void loadLobbyAndStatus(attempt + 1), 1000);
       } else {
         setStatusError(true);
+        setCheckingStatus(false);
       }
     }
   }, []);
@@ -153,8 +158,14 @@ export const AccessGate: React.FC<AccessGateProps> = ({
         });
       }
       const data = await res.json();
-      if (!res.ok) setAuthError(data.error || 'Invalid access code.');
-      else onAuthenticatedStaff(data.role, data.token);
+      if (!res.ok) {
+        if (data.needsSetup) {
+          setNeedsSetup(true);
+        }
+        setAuthError(data.error || 'Invalid access code.');
+      } else {
+        onAuthenticatedStaff(data.role, data.token);
+      }
     } catch {
       setAuthError('Server unreachable. Please try again.');
     } finally {
@@ -287,12 +298,15 @@ export const AccessGate: React.FC<AccessGateProps> = ({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-display text-xl font-bold">
                 <ShieldCheck className="w-5 h-5 text-[#46178F]" />
-                <span>Teacher / Judge Sign In</span>
+                <span>{needsSetup ? 'Create Teacher & Judge Codes' : 'Teacher / Judge Sign In'}</span>
               </div>
               {statusError && (
                 <button
                   type="button"
-                  onClick={() => void loadLobbyAndStatus(0)}
+                  onClick={() => {
+                    setCheckingStatus(true);
+                    void loadLobbyAndStatus(0);
+                  }}
                   className="text-xs font-semibold text-[#46178F] inline-flex items-center gap-1 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Retry
@@ -300,33 +314,64 @@ export const AccessGate: React.FC<AccessGateProps> = ({
               )}
             </div>
 
-            {needsSetup ? (
+            {checkingStatus ? (
+              <div className="py-6 text-center text-sm text-[#4A5873]">Checking room status...</div>
+            ) : needsSetup ? (
               <form onSubmit={handleStaffSetup} className="space-y-3">
-                <input
-                  type={showCode ? 'text' : 'password'}
-                  required
-                  minLength={4}
-                  value={setupTeacherCode}
-                  onChange={(e) => setSetupTeacherCode(e.target.value)}
-                  placeholder="Set Teacher code..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
-                />
-                <input
-                  type={showCode ? 'text' : 'password'}
-                  required={!hasJudgeCode}
-                  minLength={4}
-                  value={setupJudgeCode}
-                  onChange={(e) => setSetupJudgeCode(e.target.value)}
-                  placeholder="Set Judge code..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
-                />
+                <p className="text-xs text-[#4A5873]">
+                  No codes are set yet. Enter your Teacher code and Judge code (at least 4 characters each) to start.
+                </p>
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold text-[#121E36]">
+                    Teacher Code (min 4 characters)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showCode ? 'text' : 'password'}
+                      required
+                      minLength={4}
+                      value={setupTeacherCode}
+                      onChange={(e) => {
+                        setSetupTeacherCode(e.target.value);
+                        setAuthError(null);
+                      }}
+                      placeholder="e.g. 4+ characters"
+                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCode((s) => !s)}
+                      aria-label={showCode ? 'Hide codes' : 'Show codes'}
+                      className="absolute right-3 top-2.5 text-[#4A5873] cursor-pointer"
+                    >
+                      {showCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold text-[#121E36]">
+                    Chief Judge Code (min 4 characters)
+                  </label>
+                  <input
+                    type={showCode ? 'text' : 'password'}
+                    required={!hasJudgeCode}
+                    minLength={4}
+                    value={setupJudgeCode}
+                    onChange={(e) => {
+                      setSetupJudgeCode(e.target.value);
+                      setAuthError(null);
+                    }}
+                    placeholder="Must differ from Teacher code"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
+                  />
+                </div>
                 {authError && <p className="text-xs font-semibold text-[#E21B3C]">{authError}</p>}
                 <button
                   type="submit"
                   disabled={submittingStaff}
-                  className="w-full py-3 rounded-xl bg-[#46178F] text-white font-display font-bold text-sm cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-[#46178F] text-white font-display font-bold text-sm hover:bg-[#5B22B5] cursor-pointer"
                 >
-                  Save &amp; Start
+                  {submittingStaff ? 'Saving...' : 'Save Codes & Start'}
                 </button>
               </form>
             ) : (
@@ -337,7 +382,10 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     type={showCode ? 'text' : 'password'}
                     required
                     value={staffCode}
-                    onChange={(e) => setStaffCode(e.target.value)}
+                    onChange={(e) => {
+                      setStaffCode(e.target.value);
+                      setAuthError(null);
+                    }}
                     placeholder="Enter Teacher or Judge code..."
                     className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[#E4E1D6] font-mono-tabular text-sm"
                   />
@@ -350,7 +398,16 @@ export const AccessGate: React.FC<AccessGateProps> = ({
                     {showCode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                {authError && <p className="text-xs font-semibold text-[#E21B3C]">{authError}</p>}
+                {authError && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-[#E21B3C]">{authError}</p>
+                    <p className="text-[11px] text-[#4A5873]">
+                      {hasEnvTeacherCode
+                        ? 'Codes are case-sensitive and read from TEACHER_ACCESS_CODE / JUDGE_ACCESS_CODE in Settings → Secrets.'
+                        : 'Codes are case-sensitive and must match what was created at setup (or configured in Secrets).'}
+                    </p>
+                  </div>
+                )}
                 <button
                   type="submit"
                   disabled={submittingStaff}
